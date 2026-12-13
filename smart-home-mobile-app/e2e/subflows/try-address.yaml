@@ -1,0 +1,14 @@
+# On the server page: type ADDRESS, tap Register my server, expect the message EXPECT under the
+# field, and check the server page (first-run or Change server) is still showing. Needs env ADDRESS and EXPECT.
+appId: com.smarthome.app
+---
+- tapOn:
+    id: 'input-server-address'
+- inputText: ${ADDRESS}
+- hideKeyboard
+- tapOn:
+    id: 'button-register-my-server'
+- extendedWaitUntil:
+    visible: ${EXPECT}
+    timeout: 30000
+- assertVisible: 'Connect your Smart Home server|Choose a server'

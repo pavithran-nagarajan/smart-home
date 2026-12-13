@@ -1,0 +1,30 @@
+# E2E 7: first run. Clear app data, open the app, see the server page before
+# anything else, register localhost:8000, land on Login showing the server. Reopen: Login again,
+# without the server page.
+# On phones that refuse adb data clears (OnePlus/ColorOS), run it with -e SKIP_CLEAR_STATE=true
+# on an app that has never registered a server (for example right after installing it).
+appId: com.smarthome.app
+---
+- runFlow:
+    when:
+      true: ${SKIP_CLEAR_STATE != 'true'}
+    commands:
+      - clearState
+- runFlow: subflows/open-app-raw.yaml
+- assertVisible: 'Connect your Smart Home server'
+- assertNotVisible: 'Welcome back'
+- tapOn:
+    id: 'input-server-address'
+- inputText: 'localhost:8000'
+- hideKeyboard
+- tapOn:
+    id: 'button-register-my-server'
+- extendedWaitUntil:
+    visible: 'Welcome back'
+    timeout: 30000
+- assertVisible: 'Server: http://localhost:8000'
+- stopApp
+- runFlow: subflows/open-app-raw.yaml
+- assertVisible: 'Welcome back'
+- assertNotVisible: 'Connect your Smart Home server'
+- assertVisible: 'Server: http://localhost:8000'

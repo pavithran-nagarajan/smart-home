@@ -113,7 +113,7 @@ async def test_login_200_and_new_session_each_time(
     r2 = await api.post(LOGIN, json={"email": "priya@example.com", "password": "a-long-password"})
     assert r1.status_code == r2.status_code == 200
     assert r1.json()["access_token"] != r2.json()["access_token"]
-    assert r1.json()["home"]["id"] == reg["home"]["id"]  # type: ignore[index]
+    assert r1.json()["home"] == reg["home"]
     assert r1.json()["user"]["id"] == reg["user"]["id"]  # type: ignore[index]
     async with async_sessionmaker(db_engine)() as s:
         n = (await s.execute(select(func.count()).select_from(Session))).scalar_one()

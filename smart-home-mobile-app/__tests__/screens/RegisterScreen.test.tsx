@@ -5,14 +5,14 @@ import { queryClient } from '../../src/api/queryClient';
 import type { AuthOut } from '../../src/api/types';
 import RegisterScreen from '../../src/screens/RegisterScreen';
 import { useAuthStore } from '../../src/store/authStore';
-import { apiResponse, renderWithProviders } from '../testUtils';
+import { apiResponse, renderWithProviders, seedActiveServer } from '../testUtils';
 
 const AUTH: AuthOut = {
   access_token: 'tok-new',
   token_type: 'bearer',
   expires_at: '2027-01-01T00:00:00Z',
   user: { id: 'u1', name: 'Asha Rao', email: 'asha@example.com', phone: null, created_at: 'x' },
-  home: { id: 'h1', name: "Asha's Home", role: 'owner' },
+  home: { server_id: '5b0c8f7e-0c1e-4c39-9a51-0f3f2b7d4a10', name: "Asha's Home", role: 'owner' },
 };
 
 const fetchMock = jest.fn();
@@ -62,7 +62,8 @@ beforeEach(() => {
   fetchMock.mockReset();
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   queryClient.clear();
-  useAuthStore.setState({ status: 'signedOut', token: null });
+  useAuthStore.setState({ status: 'signedOut', token: null, tokenServerId: null });
+  seedActiveServer();
 });
 
 describe('RegisterScreen', () => {

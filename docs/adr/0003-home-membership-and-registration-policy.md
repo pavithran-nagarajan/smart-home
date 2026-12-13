@@ -1,7 +1,7 @@
 # 0003 Home membership model and registration policy
 
 Date: 2026-12-12
-Status: Accepted
+Status: Accepted. Partly superseded on 2026-12-13 by [0005 One server is one home](0005-one-server-is-one-home.md): the `homes` table, the `(home_id, user_id)` key, `get_home_membership(home_id)` and "each registration creates its own home" no longer apply. The registration flag, the rate limits and the default home-name rule still apply. The text below is kept as it was decided.
 Requirement: [001 Registration, login and dashboard](../requirements/001-user-registration.md)
 
 ## Context

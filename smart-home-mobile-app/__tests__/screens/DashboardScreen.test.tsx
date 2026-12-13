@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { Alert, type AlertButton } from 'react-native';
 
@@ -5,9 +6,16 @@ import { ME_QUERY_KEY } from '../../src/api/me';
 import { queryClient } from '../../src/api/queryClient';
 import type { AuthOut, MeOut } from '../../src/api/types';
 import DashboardScreen from '../../src/screens/DashboardScreen';
-import { getToken, setToken } from '../../src/auth/tokenStorage';
+import { getSession, setSession } from '../../src/auth/tokenStorage';
 import { useAuthStore } from '../../src/store/authStore';
-import { apiResponse, renderWithProviders } from '../testUtils';
+import { useServerStore } from '../../src/store/serverStore';
+import {
+  apiResponse,
+  renderWithProviders,
+  seedActiveServer,
+  seedSignedIn,
+  TEST_SERVER_ID,
+} from '../testUtils';
 
 const ME: MeOut = {
   user: {
@@ -17,7 +25,7 @@ const ME: MeOut = {
     phone: null,
     created_at: '2026-12-12T10:00:00Z',
   },
-  homes: [{ id: 'h1', name: "Asha's Home", role: 'owner' }],
+  home: { server_id: '5b0c8f7e-0c1e-4c39-9a51-0f3f2b7d4a10', name: "Asha's Home", role: 'owner' },
 };
 
 const AUTH: AuthOut = {
@@ -25,24 +33,27 @@ const AUTH: AuthOut = {
   token_type: 'bearer',
   expires_at: '2027-01-01T00:00:00Z',
   user: ME.user,
-  home: ME.homes[0],
+  home: ME.home,
 };
 
 const fetchMock = jest.fn();
 
 /** Like the real navigator: the Dashboard is unmounted as soon as the user is signed out. */
+const navigate = jest.fn();
 function Harness() {
   const status = useAuthStore((state) => state.status);
-  return status === 'signedIn' ? <DashboardScreen /> : null;
+  const props = { navigation: { navigate } } as unknown as ComponentProps<typeof DashboardScreen>;
+  return status === 'signedIn' ? <DashboardScreen {...props} /> : null;
 }
 let alertSpy: jest.SpyInstance;
 
 beforeEach(() => {
+  navigate.mockReset();
   fetchMock.mockReset();
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   queryClient.clear();
   queryClient.setDefaultOptions({ queries: { retry: false, staleTime: 5 * 60 * 1000 } });
-  useAuthStore.setState({ status: 'signedIn', token: 'tok-1' });
+  seedSignedIn('tok-1');
   alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
 });
 
@@ -55,6 +66,70 @@ function pressAlertButton(text: string) {
     button?.onPress?.();
   });
 }
+
+describe('DashboardScreen server line and Switch server', () => {
+  it('shows the connected server below the home name', async () => {
+    seedSignedIn();
+    useServerStore.setState({
+      servers: [
+        {
+          id: TEST_SERVER_ID,
+          baseUrl: 'http://192.168.1.20:8000',
+          homeName: null,
+          addedAt: 'x',
+          lastUsedAt: 'x',
+        },
+      ],
+    });
+    queryClient.setQueryData(ME_QUERY_KEY, ME);
+    await renderWithProviders(<Harness />);
+    expect(screen.getByText('Server: http://192.168.1.20:8000')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Connected to server http://192.168.1.20:8000')).toBeOnTheScreen();
+  });
+
+  it('drops https:// in the server line', async () => {
+    seedSignedIn();
+    useServerStore.setState({
+      servers: [
+        {
+          id: TEST_SERVER_ID,
+          baseUrl: 'https://home.example.com',
+          homeName: null,
+          addedAt: 'x',
+          lastUsedAt: 'x',
+        },
+      ],
+    });
+    queryClient.setQueryData(ME_QUERY_KEY, ME);
+    await renderWithProviders(<Harness />);
+    expect(screen.getByText('Server: home.example.com')).toBeOnTheScreen();
+  });
+
+  it('falls back to the cached home name when /me has none', async () => {
+    seedActiveServer('http://10.0.0.5', TEST_SERVER_ID, 'Cached Home');
+    useAuthStore.setState({ status: 'signedIn', token: 't', tokenServerId: TEST_SERVER_ID });
+    queryClient.setQueryData(ME_QUERY_KEY, { ...ME, home: { ...ME.home, name: null } });
+    await renderWithProviders(<Harness />);
+    expect(screen.getByText('Cached Home')).toBeOnTheScreen();
+  });
+
+  it('shows no home name when both are null', async () => {
+    seedActiveServer('http://10.0.0.5', TEST_SERVER_ID, null);
+    useAuthStore.setState({ status: 'signedIn', token: 't', tokenServerId: TEST_SERVER_ID });
+    queryClient.setQueryData(ME_QUERY_KEY, { ...ME, home: { ...ME.home, name: null } });
+    await renderWithProviders(<Harness />);
+    expect(screen.getByText('Welcome, Asha Rao')).toBeOnTheScreen();
+    expect(screen.queryByText("Asha's Home")).toBeNull();
+    expect(screen.queryByText('Cached Home')).toBeNull();
+  });
+
+  it('Switch server opens the SwitchServer page', async () => {
+    queryClient.setQueryData(ME_QUERY_KEY, ME);
+    await renderWithProviders(<Harness />);
+    await fireEvent.press(screen.getByTestId('button-switch-server'));
+    expect(navigate).toHaveBeenCalledWith('SwitchServer');
+  });
+});
 
 describe('DashboardScreen', () => {
   it('shows the welcome line, home name and three Coming soon cards from seeded data', async () => {
@@ -125,7 +200,7 @@ describe('DashboardScreen', () => {
   });
 
   it('logout calls the API, then clears token, keychain and cache', async () => {
-    await useAuthStore.getState().signIn(AUTH);
+    await useAuthStore.getState().signIn(AUTH, TEST_SERVER_ID);
     fetchMock.mockImplementation(async (url: string) =>
       url.endsWith('/auth/logout') ? apiResponse(204) : apiResponse(200, ME),
     );
@@ -139,12 +214,12 @@ describe('DashboardScreen', () => {
     expect(init.method).toBe('POST');
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok-1');
     expect(useAuthStore.getState().token).toBeNull();
-    await expect(getToken()).resolves.toBeNull();
+    await expect(getSession()).resolves.toBeNull();
     expect(queryClient.getQueryData(ME_QUERY_KEY)).toBeUndefined();
   });
 
   it('logout still signs out locally when the API fails', async () => {
-    await setToken('tok-1');
+    await setSession(TEST_SERVER_ID, 'tok-1');
     fetchMock.mockRejectedValue(new TypeError('Network request failed'));
     queryClient.setQueryData(ME_QUERY_KEY, ME);
     await renderWithProviders(<Harness />);
@@ -152,7 +227,7 @@ describe('DashboardScreen', () => {
     await pressAlertButton('Log out');
 
     await waitFor(() => expect(useAuthStore.getState().status).toBe('signedOut'));
-    await expect(getToken()).resolves.toBeNull();
+    await expect(getSession()).resolves.toBeNull();
   });
 
   it('logout still signs out locally when the API answers 401', async () => {

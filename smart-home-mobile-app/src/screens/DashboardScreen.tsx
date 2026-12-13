@@ -1,3 +1,4 @@
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -9,11 +10,19 @@ import { useMe } from '../api/me';
 import ComingSoonCard from '../components/ComingSoonCard';
 import ErrorBanner from '../components/ErrorBanner';
 import PrimaryButton from '../components/PrimaryButton';
+import type { AppStackParamList } from '../navigation/types';
+import { displayAddress } from '../server/address';
 import { useAuthStore } from '../store/authStore';
+import { useServerStore } from '../store/serverStore';
 
 export const OFFLINE_BANNER = "Can't reach your home server";
 
-export default function DashboardScreen() {
+type Props = NativeStackScreenProps<AppStackParamList, 'Dashboard'>;
+
+export default function DashboardScreen({ navigation }: Props) {
+  const activeServer = useServerStore((state) =>
+    state.servers.find((server) => server.id === state.activeServerId),
+  );
   const signOut = useAuthStore((state) => state.signOut);
   const { data, isPending, isError, error, refetch } = useMe();
   const [loggingOut, setLoggingOut] = useState(false);
@@ -42,7 +51,8 @@ export default function DashboardScreen() {
 
   const showBanner = isError && !data;
   const bannerMessage = error instanceof NetworkError ? OFFLINE_BANNER : GENERIC_MESSAGE;
-  const homeName = data?.homes[0]?.name;
+  const homeName = data?.home.name ?? activeServer?.homeName ?? null;
+  const serverAddress = activeServer ? displayAddress(activeServer.baseUrl) : null;
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -70,6 +80,14 @@ export default function DashboardScreen() {
                 Welcome
               </Text>
             )}
+            {serverAddress ? (
+              <Text
+                style={styles.server}
+                accessibilityLabel={`Connected to server ${serverAddress}`}
+              >
+                Server: {serverAddress}
+              </Text>
+            ) : null}
           </View>
           <PrimaryButton
             title="Logout"
@@ -77,6 +95,15 @@ export default function DashboardScreen() {
             onPress={confirmLogout}
             loading={loggingOut}
             accessibilityLabel="Logout"
+          />
+        </View>
+
+        <View style={styles.switchRow}>
+          <PrimaryButton
+            title="Switch server"
+            variant="link"
+            onPress={() => navigation.navigate('SwitchServer')}
+            testID="button-switch-server"
           />
         </View>
 
@@ -108,6 +135,8 @@ const styles = StyleSheet.create({
   headerText: { flex: 1, marginRight: 12 },
   welcome: { fontSize: 24, fontWeight: '700' },
   home: { fontSize: 16, color: '#5F6B7A', marginTop: 4 },
+  server: { fontSize: 13, color: '#5F6B7A', marginTop: 4 },
+  switchRow: { alignItems: 'flex-start', marginBottom: 12 },
   skeleton: { backgroundColor: '#E3E7ED', borderRadius: 6 },
   skeletonTitle: { height: 28, width: '70%', marginBottom: 8 },
   skeletonSubtitle: { height: 18, width: '45%' },

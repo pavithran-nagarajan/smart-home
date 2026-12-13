@@ -1,29 +1,48 @@
-import { apiBaseUrl } from '../config';
-import { ApiError, NetworkError } from './errors';
+import { ApiError, NetworkError, NoServerError } from './errors';
 import type { ErrorResponse } from './types';
 
-export { ApiError, NetworkError } from './errors';
+export { ApiError, NetworkError, NoServerError } from './errors';
 
 export const DEFAULT_TIMEOUT_MS = 10_000;
 
-export interface AuthHooks {
-  getToken: () => string | null;
-  /** Called after any 401 on an authenticated request. */
-  onUnauthorized: () => void;
+export interface ActiveServer {
+  id: string;
+  baseUrl: string;
 }
 
-let authHooks: AuthHooks = { getToken: () => null, onUnauthorized: () => undefined };
+export interface ClientSession {
+  serverId: string;
+  token: string;
+}
 
-/** Wired up by the auth store, so the client does not import the store (no cycle). */
-export function setAuthHooks(hooks: AuthHooks): void {
-  authHooks = hooks;
+export interface ClientHooks {
+  getActiveServer: () => ActiveServer | null;
+  getSession: () => ClientSession | null;
+  /** Called after a 401 on a request that carried `session`'s token (which may be old by now). */
+  onUnauthorized: (session: ClientSession) => void;
+}
+
+let hooks: ClientHooks = {
+  getActiveServer: () => null,
+  getSession: () => null,
+  onUnauthorized: () => undefined,
+};
+
+/** Wired up by the stores, so the client does not import them (no cycle). */
+export function setClientHooks(next: ClientHooks): void {
+  hooks = next;
 }
 
 export interface RequestOptions {
   method?: 'GET' | 'POST';
   body?: unknown;
-  /** Send the bearer token and sign out on 401. Default true. */
+  /**
+   * Send the bearer token (only to the server that issued it) and sign out on 401. Default true.
+   * Pass `auth: false` for calls that must never carry a token.
+   */
   auth?: boolean;
+  /** Explicit server address, for the server check only. Requires `auth: false`. */
+  baseUrl?: string;
   timeoutMs?: number;
 }
 
@@ -66,18 +85,29 @@ function toApiError(response: Response, payload: unknown): ApiError {
  */
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, auth = true, timeoutMs = DEFAULT_TIMEOUT_MS } = options;
+  if (options.baseUrl !== undefined && auth) {
+    throw new Error('An explicit baseUrl is only allowed together with auth: false.');
+  }
+  const activeServer = hooks.getActiveServer();
+  const baseUrl = options.baseUrl ?? activeServer?.baseUrl;
+  if (baseUrl === undefined) throw new NoServerError();
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
+  // The token goes only to the server that issued it.
+  let carriedSession: ClientSession | null = null;
   if (auth) {
-    const token = authHooks.getToken();
-    if (token) headers.Authorization = `Bearer ${token}`;
+    const session = hooks.getSession();
+    if (session && activeServer && session.serverId === activeServer.id) {
+      headers.Authorization = `Bearer ${session.token}`;
+      carriedSession = { serverId: session.serverId, token: session.token };
+    }
   }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response: Response;
   try {
-    response = await fetch(`${apiBaseUrl}${path}`, {
+    response = await fetch(`${baseUrl}${path}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -95,9 +125,9 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
 
   const error = toApiError(response, await readJson(response));
-  if (auth && response.status === 401) {
+  if (carriedSession && response.status === 401) {
     // The caller still gets the error.
-    authHooks.onUnauthorized();
+    hooks.onUnauthorized(carriedSession);
   }
   throw error;
 }

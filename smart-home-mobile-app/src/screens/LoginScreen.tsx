@@ -14,7 +14,9 @@ import FormScrollView from '../components/FormScrollView';
 import PrimaryButton from '../components/PrimaryButton';
 import TextField from '../components/TextField';
 import type { AuthStackParamList } from '../navigation/types';
+import { displayAddress } from '../server/address';
 import { useAuthStore } from '../store/authStore';
+import { useServerStore } from '../store/serverStore';
 
 export const INVALID_CREDENTIALS_MESSAGE = 'Email or password is incorrect';
 
@@ -22,6 +24,11 @@ type Props = NativeStackScreenProps<AuthStackParamList, 'Login'>;
 
 export default function LoginScreen({ navigation }: Props) {
   const signIn = useAuthStore((state) => state.signIn);
+  const notice = useAuthStore((state) => state.notice);
+  const activeServer = useServerStore((state) =>
+    state.servers.find((s) => s.id === state.activeServerId),
+  );
+  const serverAddress = activeServer ? displayAddress(activeServer.baseUrl) : '';
   const [banner, setBanner] = useState<string | null>(null);
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
 
@@ -36,8 +43,13 @@ export default function LoginScreen({ navigation }: Props) {
   });
 
   const mutation = useMutation({
-    mutationFn: (values: LoginFormValues) => login(toLoginRequest(values)),
-    onSuccess: (auth) => signIn(auth),
+    mutationFn: async (values: LoginFormValues) => {
+      // Capture the server this request goes to; signIn drops the token if it changed.
+      const serverId = useServerStore.getState().activeServerId;
+      const auth = await login(toLoginRequest(values));
+      return { auth, serverId };
+    },
+    onSuccess: ({ auth, serverId }) => signIn(auth, serverId),
     onError: (error) => {
       if (error instanceof ApiError && error.status === 401) {
         setBanner(INVALID_CREDENTIALS_MESSAGE);
@@ -55,6 +67,7 @@ export default function LoginScreen({ navigation }: Props) {
   const submitting = mutation.isPending;
   const onSubmit = handleSubmit((values) => {
     setBanner(null);
+    useAuthStore.setState({ notice: null });
     mutation.mutate(values);
   });
 
@@ -63,7 +76,21 @@ export default function LoginScreen({ navigation }: Props) {
       <Text style={styles.title} accessibilityRole="header">
         Welcome back
       </Text>
-      {banner ? <ErrorBanner message={banner} /> : null}
+      {activeServer ? (
+        <View style={styles.server}>
+          <Text style={styles.serverText} accessibilityLabel={`Server ${serverAddress}`}>
+            Server: {serverAddress}
+          </Text>
+          <PrimaryButton
+            title="Change server"
+            variant="link"
+            disabled={submitting}
+            onPress={() => navigation.navigate('ChangeServer')}
+            testID="button-change-server"
+          />
+        </View>
+      ) : null}
+      {(banner ?? notice) ? <ErrorBanner message={(banner ?? notice) as string} /> : null}
 
       <Controller
         control={control}
@@ -125,6 +152,8 @@ export default function LoginScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   content: { padding: 24, flexGrow: 1, justifyContent: 'center' },
-  title: { fontSize: 28, fontWeight: '700', marginBottom: 24 },
+  title: { fontSize: 28, fontWeight: '700', marginBottom: 8 },
+  server: { marginBottom: 16, alignItems: 'flex-start' },
+  serverText: { fontSize: 14, color: '#5F6B7A' },
   actions: { gap: 8, marginTop: 8 },
 });

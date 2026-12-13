@@ -1,0 +1,40 @@
+# E2E 8: bad addresses. Starts signed out on Login (server localhost:8000 registered), then opens
+# Change server for each attempt: every visit starts with an empty field, so no app data is cleared
+# and the flow also runs on phones that refuse adb data clears. Nothing may be listening on port 9.
+# Metro (8081, reachable through adb reverse) is not a Smart Home server. A failed attempt must
+# leave the registered server unchanged.
+appId: com.smarthome.app
+---
+- runFlow: subflows/launch-clean.yaml
+# E6: nothing listening.
+- tapOn:
+    id: 'button-change-server'
+- runFlow:
+    file: subflows/try-address.yaml
+    env:
+      ADDRESS: 'localhost:9'
+      EXPECT: "Can't reach a server at this address.*"
+- pressKey: Back
+- assertVisible: 'Welcome back'
+# E7: Metro answers, but it is not a Smart Home server.
+- tapOn:
+    id: 'button-change-server'
+- runFlow:
+    file: subflows/try-address.yaml
+    env:
+      ADDRESS: 'localhost:8081'
+      EXPECT: 'This address is not a Smart Home server.'
+- pressKey: Back
+- assertVisible: 'Welcome back'
+# E5: http to a public host is refused without any request.
+- tapOn:
+    id: 'button-change-server'
+- runFlow:
+    file: subflows/try-address.yaml
+    env:
+      ADDRESS: 'http://example.com'
+      EXPECT: 'Use https:// for a server outside your home network.'
+- pressKey: Back
+- assertVisible: 'Welcome back'
+# The registered server is unchanged after the failed attempts.
+- assertVisible: 'Server: http://localhost:8000'

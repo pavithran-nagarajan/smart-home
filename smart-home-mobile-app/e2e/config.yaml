@@ -1,12 +1,17 @@
 # Top-level flows only; shared steps live in subflows/ and are not run on their own.
+# first-run-server clears app data unless run with -e SKIP_CLEAR_STATE=true (see the README).
+# switch-server needs a second test API on port 8002 (see the README).
 flows:
   - '*.yaml'
 executionOrder:
   continueOnFailure: true
   flowsOrder:
+    - first-run-server
+    - server-bad-address
     - register
     - relaunch
     - logout
     - login-wrong-password
     - register-duplicate
     - register-phone
+    - switch-server

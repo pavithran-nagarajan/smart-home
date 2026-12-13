@@ -1,0 +1,17 @@
+# If the server page is showing, register the test API (localhost:8000, mapped with adb reverse)
+# and wait for Login. Does nothing when the app is already past the server page.
+appId: com.smarthome.app
+---
+- runFlow:
+    when:
+      visible: 'Connect your Smart Home server'
+    commands:
+      - tapOn:
+          id: 'input-server-address'
+      - inputText: 'localhost:8000'
+      - hideKeyboard
+      - tapOn:
+          id: 'button-register-my-server'
+      - extendedWaitUntil:
+          visible: 'Welcome back'
+          timeout: 30000

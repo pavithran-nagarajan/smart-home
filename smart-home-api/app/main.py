@@ -10,18 +10,25 @@ from app.core.config import get_settings
 from app.core.errors import register_error_handlers
 from app.db.migrations_check import MigrationsNotAppliedError, ensure_migrated
 from app.db.session import ensure_sqlite_dir, get_engine
+from app.services.server_service import ServerSettingsMissingError, load_server_settings
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     ensure_sqlite_dir(get_settings().database_url)
     try:
         await ensure_migrated(get_engine())
     except MigrationsNotAppliedError as exc:
         logger.critical("%s", exc)
         raise
+    try:
+        server = await load_server_settings(get_engine())
+    except ServerSettingsMissingError as exc:
+        logger.critical("%s", exc)
+        raise
+    application.state.server_id = server.server_id
     yield
 
 

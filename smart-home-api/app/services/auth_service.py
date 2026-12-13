@@ -17,10 +17,10 @@ from app.core.security import (
     new_session_token,
     verify_password,
 )
-from app.models import Home, HomeMember, Session, User
+from app.models import HomeMember, ServerSettings, Session, User
 from app.schemas.auth import AuthOut, LoginIn, RegisterIn
-from app.schemas.home import HomeOut
 from app.schemas.user import UserOut
+from app.services import server_service
 
 _MAX_HOME_NAME = 100
 _MAX_USER_AGENT = 255
@@ -31,7 +31,7 @@ class AuthResult:
     token: str
     session: Session
     user: User
-    home: Home
+    server: ServerSettings
     role: Literal["owner", "member"]
 
     def to_out(self) -> AuthOut:
@@ -39,7 +39,7 @@ class AuthResult:
             access_token=self.token,
             expires_at=self.session.expires_at,
             user=UserOut.model_validate(self.user),
-            home=HomeOut(id=self.home.id, name=self.home.name, role=self.role),
+            home=server_service.build_home_out(self.server, self.role),
         )
 
 
@@ -73,7 +73,7 @@ async def register(
     now: datetime,
     user_agent: str | None = None,
 ) -> AuthResult:
-    """Create user, home, owner membership and session in one transaction."""
+    """Create user, household membership and session in one transaction (ADR 0005)."""
     if not settings.registration_enabled:
         raise AppError(
             "registration_disabled", "Registration is turned off on this home server.", 403
@@ -90,18 +90,43 @@ async def register(
         created_at=now,
         updated_at=now,
     )
-    home = Home(id=uuid.uuid4(), name=default_home_name(data.name), created_at=now, updated_at=now)
     token, session = new_session(user.id, settings, now, user_agent)
     try:
-        db.add_all([user, home])
-        await db.flush()
-        db.add(HomeMember(home_id=home.id, user_id=user.id, role="owner", created_at=now))
-        db.add(session)
-        await db.commit()
+        db.add(user)
+        await db.flush()  # a duplicate email fails here, before the membership exists
     except IntegrityError:
         await db.rollback()
         raise AppError("email_taken", "An account with this email already exists.", 409) from None
-    return AuthResult(token=token, session=session, user=user, home=home, role="owner")
+
+    role = await _add_membership(db, user.id, now)
+    if role == "owner":
+        await server_service.claim_home_name(db, default_home_name(data.name), now)
+    db.add(session)
+    await db.commit()
+    server = await server_service.get_server_settings(db)
+    return AuthResult(token=token, session=session, user=user, server=server, role=role)
+
+
+async def _add_membership(
+    db: AsyncSession, user_id: uuid.UUID, now: datetime
+) -> Literal["owner", "member"]:
+    """Owner if the server has no owner yet, otherwise member.
+
+    The partial unique index allows one owner only. If a concurrent registration took the
+    owner slot, the insert fails inside a savepoint and is retried once as member.
+    """
+    has_owner = (
+        await db.execute(select(HomeMember.user_id).where(HomeMember.role == "owner").limit(1))
+    ).first() is not None
+    if not has_owner:
+        try:
+            async with db.begin_nested():
+                db.add(HomeMember(user_id=user_id, role="owner", created_at=now))
+            return "owner"
+        except IntegrityError:
+            pass
+    db.add(HomeMember(user_id=user_id, role="member", created_at=now))
+    return "member"
 
 
 def not_authenticated() -> AppError:
@@ -116,18 +141,22 @@ def not_authenticated() -> AppError:
 
 async def resolve_session(
     db: AsyncSession, token: str, settings: Settings, now: datetime
-) -> tuple[Session, User]:
-    """Look up a session by token hash, validate it and apply the throttled sliding touch."""
+) -> tuple[Session, User, Literal["owner", "member"]]:
+    """Look up a session by token hash, validate it and apply the throttled sliding touch.
+
+    The same query requires a home_members row; a user without one is rejected like a bad token.
+    """
     row = (
         await db.execute(
-            select(Session, User)
+            select(Session, User, HomeMember.role)
             .join(User, User.id == Session.user_id)
+            .join(HomeMember, HomeMember.user_id == User.id)
             .where(Session.token_hash == hash_token(token))
         )
     ).one_or_none()
     if row is None:
         raise not_authenticated()
-    session, user = row
+    session, user, role = row
     max_expiry = session.created_at + timedelta(days=settings.session_max_days)
     if (
         session.revoked_at is not None
@@ -141,7 +170,7 @@ async def resolve_session(
         session.last_used_at = now
         session.expires_at = min(now + timedelta(days=settings.session_idle_days), max_expiry)
         await db.commit()
-    return session, user
+    return session, user, server_service.to_role(role)
 
 
 def invalid_credentials() -> AppError:
@@ -177,23 +206,18 @@ async def login(
     if new_hash is not None:
         user.password_hash = new_hash
         user.updated_at = now
-    home, role = (
-        await db.execute(
-            select(Home, HomeMember.role)
-            .join(HomeMember, HomeMember.home_id == Home.id)
-            .where(HomeMember.user_id == user.id)
-            .order_by(HomeMember.created_at)
-            .limit(1)
-        )
-    ).one()
+    role = (
+        await db.execute(select(HomeMember.role).where(HomeMember.user_id == user.id))
+    ).scalar_one_or_none()
+    if role is None:  # access removed: same answer as a wrong password
+        raise invalid_credentials()
+    server = await server_service.get_server_settings(db)
     token, session = new_session(user.id, settings, now, user_agent)
     db.add(session)
     await db.commit()
-    return AuthResult(token=token, session=session, user=user, home=home, role=_role(role))
-
-
-def _role(value: str) -> Literal["owner", "member"]:
-    return "owner" if value == "owner" else "member"
+    return AuthResult(
+        token=token, session=session, user=user, server=server, role=server_service.to_role(role)
+    )
 
 
 async def logout(db: AsyncSession, session: Session, now: datetime) -> None:

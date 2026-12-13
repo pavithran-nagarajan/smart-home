@@ -6,14 +6,12 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { queryClient } from './api/queryClient';
 import RootNavigator from './navigation/RootNavigator';
-import { useAuthStore } from './store/authStore';
+import { bootstrapApp } from './store/bootstrap';
 
 export default function App() {
-  const bootstrap = useAuthStore((state) => state.bootstrap);
-
   useEffect(() => {
-    void bootstrap();
-  }, [bootstrap]);
+    void bootstrapApp();
+  }, []);
 
   return (
     <SafeAreaProvider>

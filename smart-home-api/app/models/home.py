@@ -1,30 +1,29 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, Uuid
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, UTCDateTime
 
 
-class Home(Base):
-    __tablename__ = "homes"
-
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    name: Mapped[str] = mapped_column(String(100))
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
-    updated_at: Mapped[datetime] = mapped_column(UTCDateTime)
-
-
 class HomeMember(Base):
-    __tablename__ = "home_members"
-    __table_args__ = (CheckConstraint("role IN ('owner','member')", name="role_valid"),)
+    """A household member of this server (one server is one home, ADR 0005)."""
 
-    home_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("homes.id", ondelete="CASCADE"), primary_key=True
+    __tablename__ = "home_members"
+    __table_args__ = (
+        CheckConstraint("role IN ('owner','member')", name="role_valid"),
+        Index(
+            "ux_home_members_single_owner",
+            "role",
+            unique=True,
+            sqlite_where=text("role = 'owner'"),
+            postgresql_where=text("role = 'owner'"),
+        ),
     )
+
     user_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
     role: Mapped[str] = mapped_column(String(20))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)

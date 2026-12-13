@@ -29,3 +29,11 @@ export class NetworkError extends Error {
     this.name = 'NetworkError';
   }
 }
+
+/** A request was made with no active server (a programming error: screens guard against it). */
+export class NoServerError extends Error {
+  constructor() {
+    super('No server is selected.');
+    this.name = 'NoServerError';
+  }
+}

@@ -1,5 +1,11 @@
 import { login, logout, register } from '../../src/api/auth';
-import { ApiError, NetworkError, request, setAuthHooks } from '../../src/api/client';
+import {
+  ApiError,
+  NetworkError,
+  NoServerError,
+  request,
+  setClientHooks,
+} from '../../src/api/client';
 import { getMe } from '../../src/api/me';
 import { shouldRetry } from '../../src/api/queryClient';
 
@@ -7,6 +13,8 @@ const BASE = 'https://api.test.example';
 const fetchMock = jest.fn();
 const onUnauthorized = jest.fn();
 let token: string | null = null;
+let tokenServerId = 'srv-a';
+let activeServer: { id: string; baseUrl: string } | null = { id: 'srv-a', baseUrl: BASE };
 
 function jsonResponse(status: number, body?: unknown, headers: Record<string, string> = {}) {
   return {
@@ -24,8 +32,14 @@ beforeEach(() => {
   fetchMock.mockReset();
   onUnauthorized.mockReset();
   token = null;
+  tokenServerId = 'srv-a';
+  activeServer = { id: 'srv-a', baseUrl: BASE };
   globalThis.fetch = fetchMock as unknown as typeof fetch;
-  setAuthHooks({ getToken: () => token, onUnauthorized });
+  setClientHooks({
+    getActiveServer: () => activeServer,
+    getSession: () => (token ? { serverId: tokenServerId, token } : null),
+    onUnauthorized,
+  });
 });
 
 function lastCall() {
@@ -165,6 +179,57 @@ describe('request', () => {
   });
 });
 
+describe('request: servers and tokens', () => {
+  it('takes the base URL from the active server', async () => {
+    activeServer = { id: 'srv-a', baseUrl: 'http://192.168.1.20:8000/api-prefix' };
+    fetchMock.mockResolvedValue(jsonResponse(200, {}));
+    await request('/x');
+    expect(lastCall().url).toBe('http://192.168.1.20:8000/api-prefix/x');
+  });
+
+  it('throws NoServerError without an active server', async () => {
+    activeServer = null;
+    await expect(request('/x')).rejects.toBeInstanceOf(NoServerError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('attaches the token only when it was issued by the active server', async () => {
+    token = 'tok';
+    tokenServerId = 'srv-b';
+    fetchMock.mockResolvedValue(jsonResponse(200, {}));
+    await request('/x');
+    expect(lastCall().headers.Authorization).toBeUndefined();
+  });
+
+  it('an explicit baseUrl never carries a token and rejects auth: true', async () => {
+    token = 'tok';
+    fetchMock.mockResolvedValue(jsonResponse(200, {}));
+    await request('/x', { baseUrl: 'http://10.0.0.9:8000', auth: false });
+    expect(lastCall().url).toBe('http://10.0.0.9:8000/x');
+    expect(lastCall().headers.Authorization).toBeUndefined();
+    await expect(request('/x', { baseUrl: 'http://10.0.0.9:8000' })).rejects.toThrow();
+    await expect(request('/x', { baseUrl: 'http://10.0.0.9:8000', auth: true })).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('an explicit baseUrl works without any active server', async () => {
+    activeServer = null;
+    fetchMock.mockResolvedValue(jsonResponse(200, {}));
+    await request('/x', { baseUrl: 'http://10.0.0.9:8000', auth: false });
+    expect(lastCall().url).toBe('http://10.0.0.9:8000/x');
+  });
+
+  it('a 401 on a request that carried no token does not sign out', async () => {
+    token = 'tok';
+    tokenServerId = 'srv-b'; // not attached
+    fetchMock.mockResolvedValue(
+      jsonResponse(401, { error: { code: 'not_authenticated', message: 'Please sign in again.' } }),
+    );
+    await expect(request('/x')).rejects.toMatchObject({ status: 401 });
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+});
+
 describe('typed endpoints', () => {
   it('register posts to /auth/register without a bearer', async () => {
     token = 'old';
@@ -207,7 +272,7 @@ describe('typed endpoints', () => {
 
   it('getMe gets /me with the bearer', async () => {
     token = 'tok';
-    fetchMock.mockResolvedValue(jsonResponse(200, { user: {}, homes: [] }));
+    fetchMock.mockResolvedValue(jsonResponse(200, { user: {}, home: {} }));
     await getMe();
     const { url, headers } = lastCall();
     expect(url).toBe(`${BASE}/api/v1/me`);

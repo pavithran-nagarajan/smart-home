@@ -1,4 +1,6 @@
+import sqlite3
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -22,7 +24,7 @@ NOW = datetime(2026, 12, 13, tzinfo=UTC).isoformat()
 def _schema(conn: Connection) -> dict[str, object]:
     insp = inspect(conn)
     out: dict[str, object] = {"tables": sorted(insp.get_table_names())}
-    for t in ("users", "homes", "home_members", "sessions"):
+    for t in ("users", "home_members", "server_settings", "sessions"):
         out[t] = {
             "cols": {c["name"]: (str(c["type"]), c["nullable"]) for c in insp.get_columns(t)},
             "pk": insp.get_pk_constraint(t),
@@ -37,7 +39,13 @@ def _schema(conn: Connection) -> dict[str, object]:
 async def test_tables_match_design(db_engine: AsyncEngine) -> None:
     async with db_engine.connect() as conn:
         s = await conn.run_sync(_schema)
-    assert s["tables"] == ["alembic_version", "home_members", "homes", "sessions", "users"]
+    assert s["tables"] == [
+        "alembic_version",
+        "home_members",
+        "server_settings",
+        "sessions",
+        "users",
+    ]
     users = s["users"]
     assert isinstance(users, dict)
     assert users["cols"]["email"] == ("VARCHAR(254)", False)
@@ -46,13 +54,20 @@ async def test_tables_match_design(db_engine: AsyncEngine) -> None:
 
     hm = s["home_members"]
     assert isinstance(hm, dict)
-    assert hm["pk"]["constrained_columns"] == ["home_id", "user_id"]
-    assert {(f["referred_table"], f["options"]["ondelete"]) for f in hm["fks"]} == {
-        ("homes", "CASCADE"),
-        ("users", "CASCADE"),
-    }
+    assert hm["pk"]["constrained_columns"] == ["user_id"]
+    assert set(hm["cols"]) == {"user_id", "role", "created_at"}
+    assert [(f["referred_table"], f["options"]["ondelete"]) for f in hm["fks"]] == [
+        ("users", "CASCADE")
+    ]
     assert [c["name"] for c in hm["cks"]] == ["ck_home_members_role_valid"]
-    assert [i["name"] for i in hm["ix"]] == ["ix_home_members_user_id"]
+    assert [(i["name"], i["unique"]) for i in hm["ix"]] == [("ux_home_members_single_owner", 1)]
+
+    ss = s["server_settings"]
+    assert isinstance(ss, dict)
+    assert ss["pk"]["constrained_columns"] == ["id"]
+    assert [u["name"] for u in ss["uqs"]] == ["uq_server_settings_server_id"]
+    assert [c["name"] for c in ss["cks"]] == ["ck_server_settings_single_row"]
+    assert ss["cols"]["home_name"][1] is True
 
     ses = s["sessions"]
     assert isinstance(ses, dict)
@@ -61,6 +76,17 @@ async def test_tables_match_design(db_engine: AsyncEngine) -> None:
     assert ses["cols"]["revoked_at"][1] is True
     assert ses["cols"]["user_agent"] == ("VARCHAR(255)", True)
     assert {f["options"]["ondelete"] for f in ses["fks"]} == {"CASCADE"}
+
+
+async def test_fresh_database_has_one_settings_row(db_engine: AsyncEngine) -> None:
+    async with db_engine.connect() as conn:
+        rows = (
+            await conn.execute(text("SELECT id, server_id, home_name FROM server_settings"))
+        ).all()
+    assert len(rows) == 1
+    assert rows[0].id == 1
+    assert rows[0].home_name is None
+    assert uuid.UUID(rows[0].server_id)
 
 
 async def test_pragmas_after_upgrade(db_engine: AsyncEngine) -> None:
@@ -78,28 +104,46 @@ async def test_no_drift_between_models_and_migration(db_engine: AsyncEngine) -> 
         assert await conn.run_sync(diff) == []
 
 
-async def test_role_check_and_cascade(db_engine: AsyncEngine) -> None:
-    uid, hid = str(uuid.uuid4()).replace("-", ""), str(uuid.uuid4()).replace("-", "")
+def _hex() -> str:
+    return uuid.uuid4().hex
+
+
+async def test_roles_owner_index_and_single_row(db_engine: AsyncEngine) -> None:
+    ids = [_hex() for _ in range(3)]
     async with db_engine.begin() as conn:
-        await conn.execute(
-            text("INSERT INTO users VALUES (:i,'A','a@x.test',NULL,'h',1,:n,:n)"),
-            {"i": uid, "n": NOW},
-        )
-        await conn.execute(text("INSERT INTO homes VALUES (:i,'H',:n,:n)"), {"i": hid, "n": NOW})
-        await conn.execute(
-            text("INSERT INTO home_members VALUES (:h,:u,'owner',:n)"),
-            {"h": hid, "u": uid, "n": NOW},
-        )
-    async with db_engine.begin() as conn:
-        with pytest.raises(IntegrityError):
+        for i, uid in enumerate(ids):
             await conn.execute(
-                text("UPDATE home_members SET role='admin'"),
+                text("INSERT INTO users VALUES (:i,'A',:e,NULL,'h',1,:n,:n)"),
+                {"i": uid, "e": f"a{i}@x.test", "n": NOW},
+            )
+        await conn.execute(
+            text("INSERT INTO home_members VALUES (:u,'owner',:n)"), {"u": ids[0], "n": NOW}
+        )
+        # any number of members is allowed
+        for uid in ids[1:]:
+            await conn.execute(
+                text("INSERT INTO home_members VALUES (:u,'member',:n)"), {"u": uid, "n": NOW}
+            )
+    async with db_engine.begin() as conn:
+        with pytest.raises(IntegrityError):  # a second owner
+            await conn.execute(
+                text("UPDATE home_members SET role='owner' WHERE user_id=:u"), {"u": ids[1]}
+            )
+    async with db_engine.begin() as conn:
+        with pytest.raises(IntegrityError):  # role CHECK
+            await conn.execute(
+                text("UPDATE home_members SET role='admin' WHERE user_id=:u"), {"u": ids[1]}
             )
     async with db_engine.begin() as conn:
         with pytest.raises(IntegrityError):  # FK enforced
             await conn.execute(
-                text("INSERT INTO home_members VALUES (:h,:u,'member',:n)"),
-                {"h": "0" * 32, "u": uid, "n": NOW},
+                text("INSERT INTO home_members VALUES (:u,'member',:n)"), {"u": "0" * 32, "n": NOW}
+            )
+    async with db_engine.begin() as conn:
+        with pytest.raises(IntegrityError):  # single row
+            await conn.execute(
+                text("INSERT INTO server_settings VALUES (2,:s,NULL,:n,:n)"),
+                {"s": _hex(), "n": NOW},
             )
     async with db_engine.begin() as conn:
         await conn.execute(text("DELETE FROM users"))
@@ -107,28 +151,129 @@ async def test_role_check_and_cascade(db_engine: AsyncEngine) -> None:
     assert count == 0
 
 
-def test_downgrade_and_reupgrade(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import sqlite3
+# ---- data upgrade and downgrade -------------------------------------------------------------
 
+TS_A = "2026-12-01 10:00:00.000000"
+TS_B = "2026-12-05 10:00:00.000000"
+
+
+@pytest.fixture
+def db_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     db = tmp_path / "m.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{db}")
     get_settings.cache_clear()
+    yield db
+    get_settings.cache_clear()
+
+
+def _rows(db: Path, sql: str) -> list[tuple[object, ...]]:
+    con = sqlite3.connect(db)
+    try:
+        return con.execute(sql).fetchall()
+    finally:
+        con.close()
+
+
+def _seed_0001(db: Path) -> dict[str, str]:
+    ids = {k: _hex() for k in ("ua", "ub", "ha", "hb", "sa", "sb")}
+    con = sqlite3.connect(db)
+    try:
+        con.execute("PRAGMA foreign_keys=ON")
+        for key, email, ts in (("ua", "a@x.test", TS_A), ("ub", "b@x.test", TS_B)):
+            con.execute(
+                "INSERT INTO users VALUES (?,?,?,NULL,'h',1,?,?)",
+                (ids[key], key.upper(), email, ts, ts),
+            )
+        con.execute("INSERT INTO homes VALUES (?,?,?,?)", (ids["ha"], "Priya's Home", TS_A, TS_A))
+        con.execute("INSERT INTO homes VALUES (?,?,?,?)", (ids["hb"], "Ravi's Home", TS_B, TS_B))
+        con.execute("INSERT INTO home_members VALUES (?,?,'owner',?)", (ids["ha"], ids["ua"], TS_A))
+        con.execute("INSERT INTO home_members VALUES (?,?,'owner',?)", (ids["hb"], ids["ub"], TS_B))
+        for sid, uid, key in ((ids["sa"], ids["ua"], "a"), (ids["sb"], ids["ub"], "b")):
+            con.execute(
+                "INSERT INTO sessions VALUES (?,?,?,NULL,?,?,?,NULL)",
+                (sid, uid, key * 64, TS_A, TS_A, "2027-01-01 00:00:00.000000"),
+            )
+        con.commit()
+    finally:
+        con.close()
+    return ids
+
+
+def test_data_upgrade_and_downgrade(db_path: Path) -> None:
+    cfg = alembic_config()
+    command.upgrade(cfg, "0001_initial_auth")
+    ids = _seed_0001(db_path)
+
+    command.upgrade(cfg, "head")
+    assert _rows(db_path, "SELECT server_id, home_name FROM server_settings") == [
+        (ids["ha"], "Priya's Home")
+    ]
+    assert _rows(db_path, "SELECT user_id, role, created_at FROM home_members ORDER BY role") == [
+        (ids["ub"], "member", TS_B),
+        (ids["ua"], "owner", TS_A),
+    ]
+    assert {r[0] for r in _rows(db_path, "SELECT id FROM sessions")} == {ids["sa"], ids["sb"]}
+    assert not _rows(db_path, "SELECT name FROM sqlite_master WHERE name='homes'")
+
+    command.downgrade(cfg, "0001_initial_auth")
+    assert _rows(db_path, "SELECT id, name FROM homes") == [(ids["ha"], "Priya's Home")]
+    assert sorted(_rows(db_path, "SELECT home_id, user_id, role FROM home_members")) == sorted(
+        [(ids["ha"], ids["ua"], "owner"), (ids["ha"], ids["ub"], "member")]
+    )
+    assert len(_rows(db_path, "SELECT id FROM sessions")) == 2
+    assert _rows(db_path, "SELECT name FROM sqlite_master WHERE name='ix_home_members_user_id'")
+    assert not _rows(db_path, "SELECT name FROM sqlite_master WHERE name='server_settings'")
+
+    command.upgrade(cfg, "head")
+    assert _rows(db_path, "SELECT server_id, home_name FROM server_settings") == [
+        (ids["ha"], "Priya's Home")
+    ]
+    assert sorted(r[1] for r in _rows(db_path, "SELECT user_id, role FROM home_members")) == [
+        "member",
+        "owner",
+    ]
+
+
+def test_empty_database_upgrade_and_downgrade(db_path: Path) -> None:
+    cfg = alembic_config()
+    command.upgrade(cfg, "0001_initial_auth")
+    command.upgrade(cfg, "head")
+    rows = _rows(db_path, "SELECT server_id, home_name FROM server_settings")
+    assert len(rows) == 1
+    assert rows[0][1] is None
+    assert uuid.UUID(str(rows[0][0]))
+    command.downgrade(cfg, "0001_initial_auth")
+    assert _rows(db_path, "SELECT count(*) FROM homes") == [(0,)]
+    assert _rows(db_path, "SELECT count(*) FROM home_members") == [(0,)]
+
+
+def test_upgrade_without_owner_makes_everyone_member(db_path: Path) -> None:
+    cfg = alembic_config()
+    command.upgrade(cfg, "0001_initial_auth")
+    ids = _seed_0001(db_path)
+    con = sqlite3.connect(db_path)
+    try:
+        con.execute("UPDATE home_members SET role='member'")
+        con.commit()
+    finally:
+        con.close()
+    command.upgrade(cfg, "head")
+    assert _rows(db_path, "SELECT home_name FROM server_settings") == [(None,)]
+    assert {r[0] for r in _rows(db_path, "SELECT role FROM home_members")} == {"member"}
+    assert len(_rows(db_path, "SELECT user_id FROM home_members")) == 2
+    assert ids  # seeded
+
+
+def test_downgrade_to_base_and_reupgrade(db_path: Path) -> None:
     cfg = alembic_config()
 
     def tables() -> set[str]:
-        con = sqlite3.connect(db)
-        try:
-            rows = con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
-        finally:
-            con.close()
-        return {r[0] for r in rows}
+        return {r[0] for r in _rows(db_path, "SELECT name FROM sqlite_master WHERE type='table'")}
 
-    try:
-        command.upgrade(cfg, "head")
-        assert {"users", "homes", "home_members", "sessions"} <= tables()
-        command.downgrade(cfg, "base")
-        assert tables() <= {"alembic_version"}
-        command.upgrade(cfg, "head")
-        assert "sessions" in tables()
-    finally:
-        get_settings.cache_clear()
+    command.upgrade(cfg, "head")
+    assert {"users", "home_members", "server_settings", "sessions"} <= tables()
+    assert "homes" not in tables()
+    command.downgrade(cfg, "base")
+    assert tables() <= {"alembic_version"}
+    command.upgrade(cfg, "head")
+    assert "server_settings" in tables()

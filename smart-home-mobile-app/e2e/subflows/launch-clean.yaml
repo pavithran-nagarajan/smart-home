@@ -1,4 +1,5 @@
-# Start from a signed-out app, then open it onto Metro.
+# Start from a signed-out app, then open it onto Metro. open-app.yaml passes the server page
+# (registers localhost:8000) when it shows, so the flow ends on Login.
 # Signs out through the UI instead of `launchApp: clearState`, because some phones
 # (OnePlus/ColorOS, for example) refuse to let adb clear an app's data.
 appId: com.smarthome.app

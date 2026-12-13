@@ -17,6 +17,7 @@ import PrimaryButton from '../components/PrimaryButton';
 import TextField from '../components/TextField';
 import type { AuthStackParamList } from '../navigation/types';
 import { useAuthStore } from '../store/authStore';
+import { useServerStore } from '../store/serverStore';
 
 export const EMAIL_TAKEN_MESSAGE = 'An account with this email already exists.';
 
@@ -57,8 +58,13 @@ export default function RegisterScreen({ navigation }: Props) {
   });
 
   const mutation = useMutation({
-    mutationFn: (values: RegisterFormValues) => register(toRegisterRequest(values)),
-    onSuccess: (auth) => signIn(auth),
+    mutationFn: async (values: RegisterFormValues) => {
+      // Capture the server this request goes to; signIn drops the token if it changed.
+      const serverId = useServerStore.getState().activeServerId;
+      const auth = await register(toRegisterRequest(values));
+      return { auth, serverId };
+    },
+    onSuccess: ({ auth, serverId }) => signIn(auth, serverId),
     onError: (error) => {
       if (error instanceof ApiError && error.status === 409 && error.code === 'email_taken') {
         setError('email', { message: EMAIL_TAKEN_MESSAGE });

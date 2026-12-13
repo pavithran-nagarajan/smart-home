@@ -18,4 +18,4 @@ class UserOut(BaseModel):
 
 class MeOut(BaseModel):
     user: UserOut
-    homes: list[HomeOut]
+    home: HomeOut

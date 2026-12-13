@@ -1,23 +1,28 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { Text } from 'react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import { queryClient } from '../../src/api/queryClient';
 import type { AuthOut } from '../../src/api/types';
 import LoginScreen from '../../src/screens/LoginScreen';
 import { useAuthStore } from '../../src/store/authStore';
-import { apiResponse, renderWithProviders } from '../testUtils';
+import { apiResponse, renderWithProviders, seedActiveServer } from '../testUtils';
 
 const AUTH: AuthOut = {
   access_token: 'tok-1',
   token_type: 'bearer',
   expires_at: '2027-01-01T00:00:00Z',
   user: { id: 'u1', name: 'Asha', email: 'asha@example.com', phone: null, created_at: 'x' },
-  home: { id: 'h1', name: "Asha's Home", role: 'owner' },
+  home: { server_id: '5b0c8f7e-0c1e-4c39-9a51-0f3f2b7d4a10', name: "Asha's Home", role: 'owner' },
 };
 
 const fetchMock = jest.fn();
 function RegisterStub() {
   return null;
+}
+
+function ChangeServerStub() {
+  return <Text>ChangeServer stub</Text>;
 }
 
 const Stack = createNativeStackNavigator();
@@ -27,6 +32,7 @@ async function renderLogin() {
     <Stack.Navigator>
       <Stack.Screen name="Login" component={LoginScreen as never} />
       <Stack.Screen name="Register" component={RegisterStub} />
+      <Stack.Screen name="ChangeServer" component={ChangeServerStub} />
     </Stack.Navigator>,
   );
 }
@@ -40,7 +46,47 @@ beforeEach(() => {
   fetchMock.mockReset();
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   queryClient.clear();
-  useAuthStore.setState({ status: 'signedOut', token: null });
+  useAuthStore.setState({ status: 'signedOut', token: null, tokenServerId: null });
+  seedActiveServer();
+});
+
+describe('LoginScreen server line', () => {
+  it('shows the active server without https:// and a Change server button', async () => {
+    seedActiveServer('https://home.example.com');
+    await renderLogin();
+    expect(screen.getByText('Server: home.example.com')).toBeOnTheScreen();
+    expect(screen.getByTestId('button-change-server')).toBeOnTheScreen();
+  });
+
+  it('keeps http:// visible', async () => {
+    seedActiveServer('http://localhost:8000');
+    await renderLogin();
+    expect(screen.getByText('Server: http://localhost:8000')).toBeOnTheScreen();
+  });
+
+  it('Change server navigates to ChangeServer', async () => {
+    let resolve!: (v: unknown) => void;
+    fetchMock.mockReturnValue(new Promise((r) => (resolve = r)));
+    await renderLogin();
+    await fireEvent.press(screen.getByTestId('button-change-server'));
+    expect(await screen.findByText('ChangeServer stub')).toBeOnTheScreen();
+    resolve(apiResponse(401, { error: { code: 'invalid_credentials', message: 'x' } }));
+  });
+});
+
+describe('LoginScreen change server while signing in', () => {
+  it('disables Change server during sign-in', async () => {
+    let resolve!: (v: unknown) => void;
+    fetchMock.mockReturnValue(new Promise((r) => (resolve = r)));
+    await renderLogin();
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'asha@example.com');
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'pw');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+    expect(screen.getByTestId('button-change-server')).toBeDisabled();
+    await act(async () =>
+      resolve(apiResponse(401, { error: { code: 'invalid_credentials', message: 'x' } })),
+    );
+  });
 });
 
 describe('LoginScreen', () => {

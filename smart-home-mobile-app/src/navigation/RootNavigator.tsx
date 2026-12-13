@@ -3,23 +3,40 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import DashboardScreen from '../screens/DashboardScreen';
 import LoginScreen from '../screens/LoginScreen';
 import RegisterScreen from '../screens/RegisterScreen';
+import { ChangeServerScreen, ServerSetupScreen, SwitchServerScreen } from '../screens/ServerScreen';
 import SplashScreen from '../screens/SplashScreen';
 import { useAuthStore } from '../store/authStore';
-import type { AppStackParamList, AuthStackParamList } from './types';
+import { useServerStore } from '../store/serverStore';
+import type { AppStackParamList, AuthStackParamList, ServerSetupStackParamList } from './types';
 
+const ServerSetupStack = createNativeStackNavigator<ServerSetupStackParamList>();
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const AppStack = createNativeStackNavigator<AppStackParamList>();
 
 /**
- * Switches stacks purely from the auth status (React Navigation auth-flow pattern).
- * Screens never navigate between the auth and app stacks by hand.
+ * Picks the phase from both stores (design 8.4): booting, noServer, signedOut or signedIn.
+ * Screens never navigate between these stacks by hand.
  */
 export default function RootNavigator() {
-  const status = useAuthStore((state) => state.status);
+  const serverStatus = useServerStore((state) => state.status);
+  const activeServerId = useServerStore((state) => state.activeServerId);
+  const authStatus = useAuthStore((state) => state.status);
 
-  if (status === 'booting') return <SplashScreen />;
+  if (serverStatus === 'booting' || authStatus === 'booting') return <SplashScreen />;
 
-  if (status === 'signedOut') {
+  if (activeServerId === null) {
+    return (
+      <ServerSetupStack.Navigator>
+        <ServerSetupStack.Screen
+          name="ServerSetup"
+          component={ServerSetupScreen}
+          options={{ headerShown: false }}
+        />
+      </ServerSetupStack.Navigator>
+    );
+  }
+
+  if (authStatus === 'signedOut') {
     return (
       <AuthStack.Navigator initialRouteName="Login">
         <AuthStack.Screen name="Login" component={LoginScreen} options={{ title: 'Sign in' }} />
@@ -27,6 +44,11 @@ export default function RootNavigator() {
           name="Register"
           component={RegisterScreen}
           options={{ title: 'Create account' }}
+        />
+        <AuthStack.Screen
+          name="ChangeServer"
+          component={ChangeServerScreen}
+          options={{ title: 'Change server' }}
         />
       </AuthStack.Navigator>
     );
@@ -38,6 +60,11 @@ export default function RootNavigator() {
         name="Dashboard"
         component={DashboardScreen}
         options={{ headerShown: false }}
+      />
+      <AppStack.Screen
+        name="SwitchServer"
+        component={SwitchServerScreen}
+        options={{ title: 'Switch server' }}
       />
     </AppStack.Navigator>
   );

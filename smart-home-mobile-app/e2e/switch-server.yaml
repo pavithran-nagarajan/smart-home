@@ -1,0 +1,68 @@
+# E2E 9: switch server. Needs a second test API on port 8002 with its own temporary database and
+# `adb reverse tcp:8002 tcp:8002`. Register on server A (localhost:8000), check Back keeps the
+# user signed in, register server B (localhost:8002) and a user there, then switch back to A and
+# sign in with A's account. The "A's old token is rejected" check stays an API-level tester step.
+appId: com.smarthome.app
+env:
+  NAME: E2E Tester
+  NAME_B: Second Tester
+  PASSWORD: E2e-password-123
+---
+- evalScript: ${output.emailA = 'e2e.a.' + Date.now() + '@example.com'}
+- evalScript: ${output.emailB = 'e2e.b.' + Date.now() + '@example.com'}
+- runFlow: subflows/launch-clean.yaml
+- runFlow:
+    file: subflows/register.yaml
+    env:
+      NAME: ${NAME}
+      EMAIL: ${output.emailA}
+      PASSWORD: ${PASSWORD}
+- assertVisible: 'Server: http://localhost:8000'
+# Open Switch server, then Back: still on the Dashboard, still signed in.
+- tapOn:
+    id: 'button-switch-server'
+- assertVisible: 'Choose a server'
+- pressKey: Back
+- assertVisible: 'Welcome, E2E Tester'
+# Register server B.
+- tapOn:
+    id: 'button-switch-server'
+- tapOn:
+    id: 'input-server-address'
+- inputText: 'localhost:8002'
+- hideKeyboard
+- tapOn:
+    id: 'button-register-my-server'
+- extendedWaitUntil:
+    visible: 'Welcome back'
+    timeout: 30000
+- assertVisible: 'Server: http://localhost:8002'
+# A user on server B.
+- runFlow:
+    file: subflows/register.yaml
+    env:
+      NAME: ${NAME_B}
+      EMAIL: ${output.emailB}
+      PASSWORD: ${PASSWORD}
+- assertVisible: 'Server: http://localhost:8002'
+# Back to server A from the saved list: Login for A, sign in with A's account.
+- tapOn:
+    id: 'button-switch-server'
+- assertVisible: 'Saved servers'
+- tapOn: 'http://localhost:8000'
+- extendedWaitUntil:
+    visible: 'Welcome back'
+    timeout: 30000
+- assertVisible: 'Server: http://localhost:8000'
+- tapOn:
+    id: 'input-email'
+- inputText: ${output.emailA}
+- tapOn:
+    id: 'input-password'
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: 'button-sign-in'
+- extendedWaitUntil:
+    visible: 'Welcome, E2E Tester'
+    timeout: 20000

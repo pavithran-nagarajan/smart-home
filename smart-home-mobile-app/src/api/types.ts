@@ -10,10 +10,18 @@ export interface UserOut {
   created_at: string;
 }
 
+/** This server's home with the caller's role (one server is one home, ADR 0005). */
 export interface HomeOut {
-  id: string;
-  name: string;
+  server_id: string;
+  name: string | null;
   role: HomeRole;
+}
+
+/** Answer of GET /api/v1/server-info (no auth). */
+export interface ServerInfoOut {
+  product: string;
+  api_version: number;
+  server_id: string;
 }
 
 export interface AuthOut {
@@ -26,7 +34,7 @@ export interface AuthOut {
 
 export interface MeOut {
   user: UserOut;
-  homes: HomeOut[];
+  home: HomeOut;
 }
 
 export interface RegisterIn {

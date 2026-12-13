@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 from fastapi import Depends, FastAPI
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.api.deps import get_current_session, get_current_user
@@ -12,7 +12,7 @@ from app.core import clock
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.db.session import get_db
-from app.models import Session, User
+from app.models import HomeMember, Session, User
 from app.schemas.auth import RegisterIn
 from app.services.auth_service import register
 
@@ -196,3 +196,12 @@ async def test_current_session_dependency(api: httpx.AsyncClient, token: str) ->
     r = await api.get("/sid", headers=auth(token))
     assert r.status_code == 200
     assert "id" in r.json()
+
+
+async def test_user_without_membership_is_rejected(
+    api: httpx.AsyncClient, db_engine: AsyncEngine, token: str
+) -> None:
+    async with async_sessionmaker(db_engine)() as s:
+        await s.execute(delete(HomeMember))
+        await s.commit()
+    await assert_401(await api.get("/whoami", headers=auth(token)))
