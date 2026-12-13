@@ -1,5 +1,6 @@
 import { type ComponentRef, type ReactNode, type Ref, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, type TextInputProps, View } from 'react-native';
+import { useEnsureFocusedFieldVisible } from './FormScrollView';
 
 interface Props extends Omit<TextInputProps, 'style'> {
   label: string;
@@ -22,11 +23,13 @@ export default function TextField({
   inputRef,
   leading,
   secureTextEntry,
+  onFocus,
   editable = true,
   ...inputProps
 }: Props) {
   const [revealed, setRevealed] = useState(false);
   const isSecret = secureTextEntry === true;
+  const ensureVisible = useEnsureFocusedFieldVisible();
 
   return (
     <View style={styles.container}>
@@ -36,6 +39,10 @@ export default function TextField({
         <TextInput
           {...inputProps}
           ref={inputRef}
+          onFocus={(event) => {
+            onFocus?.(event);
+            ensureVisible?.();
+          }}
           editable={editable}
           secureTextEntry={isSecret && !revealed}
           accessibilityLabel={label}

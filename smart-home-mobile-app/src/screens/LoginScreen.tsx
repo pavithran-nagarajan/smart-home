@@ -3,21 +3,14 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useMutation } from '@tanstack/react-query';
 import { type ComponentRef, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { login } from '../api/auth';
 import { ApiError } from '../api/errors';
 import { commonErrorMessage, GENERIC_MESSAGE } from '../api/errorMessages';
 import { loginSchema, type LoginFormValues, toLoginRequest } from '../auth/validation';
 import ErrorBanner from '../components/ErrorBanner';
+import FormScrollView from '../components/FormScrollView';
 import PrimaryButton from '../components/PrimaryButton';
 import TextField from '../components/TextField';
 import type { AuthStackParamList } from '../navigation/types';
@@ -66,77 +59,71 @@ export default function LoginScreen({ navigation }: Props) {
   });
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title} accessibilityRole="header">
-          Welcome back
-        </Text>
-        {banner ? <ErrorBanner message={banner} /> : null}
+    <FormScrollView contentContainerStyle={styles.content}>
+      <Text style={styles.title} accessibilityRole="header">
+        Welcome back
+      </Text>
+      {banner ? <ErrorBanner message={banner} /> : null}
 
-        <Controller
-          control={control}
-          name="email"
-          render={({ field: { value, onChange, onBlur } }) => (
-            <TextField
-              label="Email"
-              value={value}
-              onChangeText={onChange}
-              onBlur={onBlur}
-              error={errors.email?.message}
-              editable={!submitting}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="email"
-              textContentType="emailAddress"
-              returnKeyType="next"
-              submitBehavior="submit"
-              onSubmitEditing={() => passwordRef.current?.focus()}
-            />
-          )}
-        />
-        <Controller
-          control={control}
-          name="password"
-          render={({ field: { value, onChange, onBlur } }) => (
-            <TextField
-              label="Password"
-              inputRef={passwordRef}
-              value={value}
-              onChangeText={onChange}
-              onBlur={onBlur}
-              error={errors.password?.message}
-              editable={!submitting}
-              secureTextEntry
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="password"
-              textContentType="password"
-              returnKeyType="done"
-              onSubmitEditing={() => void onSubmit()}
-            />
-          )}
-        />
-
-        <View style={styles.actions}>
-          <PrimaryButton title="Sign in" onPress={() => void onSubmit()} loading={submitting} />
-          <PrimaryButton
-            title="Create an account"
-            variant="link"
-            disabled={submitting}
-            onPress={() => navigation.navigate('Register')}
+      <Controller
+        control={control}
+        name="email"
+        render={({ field: { value, onChange, onBlur } }) => (
+          <TextField
+            label="Email"
+            value={value}
+            onChangeText={onChange}
+            onBlur={onBlur}
+            error={errors.email?.message}
+            editable={!submitting}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="email"
+            textContentType="emailAddress"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => passwordRef.current?.focus()}
           />
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+        )}
+      />
+      <Controller
+        control={control}
+        name="password"
+        render={({ field: { value, onChange, onBlur } }) => (
+          <TextField
+            label="Password"
+            inputRef={passwordRef}
+            value={value}
+            onChangeText={onChange}
+            onBlur={onBlur}
+            error={errors.password?.message}
+            editable={!submitting}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="password"
+            textContentType="password"
+            returnKeyType="done"
+            onSubmitEditing={() => void onSubmit()}
+          />
+        )}
+      />
+
+      <View style={styles.actions}>
+        <PrimaryButton title="Sign in" onPress={() => void onSubmit()} loading={submitting} />
+        <PrimaryButton
+          title="Create an account"
+          variant="link"
+          disabled={submitting}
+          onPress={() => navigation.navigate('Register')}
+        />
+      </View>
+    </FormScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: '#fff' },
   content: { padding: 24, flexGrow: 1, justifyContent: 'center' },
   title: { fontSize: 28, fontWeight: '700', marginBottom: 24 },
   actions: { gap: 8, marginTop: 8 },
