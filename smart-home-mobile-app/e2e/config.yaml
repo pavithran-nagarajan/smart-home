@@ -1,0 +1,12 @@
+# Top-level flows only; shared steps live in subflows/ and are not run on their own.
+flows:
+  - '*.yaml'
+executionOrder:
+  continueOnFailure: true
+  flowsOrder:
+    - register
+    - relaunch
+    - logout
+    - login-wrong-password
+    - register-duplicate
+    - register-phone

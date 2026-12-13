@@ -1,0 +1,18 @@
+# E2E 3: register, log out through the confirm alert, land on Login.
+# The "old token is rejected" check is API-level and done by the tester.
+appId: com.smarthome.app
+env:
+  NAME: E2E Tester
+  PASSWORD: E2e-password-123
+---
+- evalScript: ${output.email = 'e2e.' + Date.now() + '@example.com'}
+- runFlow: subflows/launch-clean.yaml
+- runFlow:
+    file: subflows/register.yaml
+    env:
+      NAME: ${NAME}
+      EMAIL: ${output.email}
+      PASSWORD: ${PASSWORD}
+- runFlow: subflows/logout.yaml
+- assertVisible: 'Sign in'
+- assertNotVisible: 'Welcome, E2E Tester'

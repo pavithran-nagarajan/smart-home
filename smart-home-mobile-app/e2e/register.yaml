@@ -1,0 +1,16 @@
+# E2E 1: register a new user and land on the Dashboard.
+appId: com.smarthome.app
+env:
+  NAME: E2E Tester
+  PASSWORD: E2e-password-123
+---
+- evalScript: ${output.email = 'e2e.' + Date.now() + '@example.com'}
+- runFlow: subflows/launch-clean.yaml
+- runFlow:
+    file: subflows/register.yaml
+    env:
+      NAME: ${NAME}
+      EMAIL: ${output.email}
+      PASSWORD: ${PASSWORD}
+- assertVisible: 'Welcome, E2E Tester'
+- assertVisible: 'Cameras'

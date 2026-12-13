@@ -1,0 +1,18 @@
+# E2E 2: kill and relaunch the app (state kept); it opens straight on the Dashboard.
+appId: com.smarthome.app
+env:
+  NAME: E2E Tester
+  PASSWORD: E2e-password-123
+---
+- evalScript: ${output.email = 'e2e.' + Date.now() + '@example.com'}
+- runFlow: subflows/launch-clean.yaml
+- runFlow:
+    file: subflows/register.yaml
+    env:
+      NAME: ${NAME}
+      EMAIL: ${output.email}
+      PASSWORD: ${PASSWORD}
+- stopApp
+- runFlow: subflows/open-app.yaml
+- assertVisible: 'Welcome, E2E Tester'
+- assertNotVisible: 'Welcome back'

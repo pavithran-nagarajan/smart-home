@@ -1,0 +1,110 @@
+# smart-home-mobile-app
+
+React Native (Expo, TypeScript) app for the smart home CCTV system. It runs as an Expo dev client
+(`expo-dev-client`), Android package id `com.smarthome.app`.
+
+## Setup
+
+```
+npm install
+cp .env.example .env     # then edit EXPO_PUBLIC_API_BASE_URL
+```
+
+`EXPO_PUBLIC_API_BASE_URL` is read by Metro and baked into the JS bundle. It is not a secret.
+Production builds require `https://`; `http://` is accepted only in development builds.
+
+### Build and install the dev client (once, or after a native change)
+
+```
+npx expo run:android
+```
+
+JS-only changes (screens, components) reach the installed dev client through Metro and need no rebuild.
+
+### Day-to-day
+
+```
+npx expo start --dev-client
+npx tsc --noEmit && npx eslint . && npx prettier --check . && npx jest
+```
+
+## End-to-end tests (Maestro, Android emulator)
+
+Flows live in `e2e/` and run against a separate test API with a throwaway database. They create
+their own accounts (unique `e2e.<timestamp>@example.com` emails), so they can be re-run against
+the same DB. Only fake data is used (example.com emails, fake phone numbers).
+
+| Flow                        | What it checks                                                                                                                                 |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `register.yaml`             | Register a new user and land on the Dashboard ("Welcome, E2E Tester").                                                                         |
+| `relaunch.yaml`             | Stop and reopen the app (state kept); it opens straight on the Dashboard.                                                                      |
+| `logout.yaml`               | Logout, confirm "Log out?", land on Sign in. (Old-token rejection is an API-level check for the tester.)                                       |
+| `login-wrong-password.yaml` | Wrong password shows "Email or password is incorrect".                                                                                         |
+| `register-duplicate.yaml`   | Registering a taken email shows "An account with this email already exists." under Email.                                                      |
+| `register-phone.yaml`       | India + 9 digits shows the India length error; switching to Singapore re-checks it; Singapore + 8 digits registers and lands on the Dashboard. |
+
+Shared steps are in `e2e/subflows/` (`launch-clean`, `open-app`, `register`, `fill-register`, `logout`).
+`e2e/config.yaml` runs the top-level flows in order.
+
+### Which API address the app uses
+
+The emulator cannot reach the PC as `localhost`. Two ways to fix that:
+
+1. `10.0.2.2` is the emulator's alias for the PC. Set `EXPO_PUBLIC_API_BASE_URL=http://10.0.2.2:8001`
+   in `.env` and restart Metro (`npx expo start --dev-client --clear`), because the value is baked
+   in at bundle time. This changes your normal `.env`.
+2. `adb reverse` maps a port on the emulator's `localhost` to a port on the PC. The `.env` stays
+   `http://localhost:8000` and no Metro restart is needed. **This is what we use.** Cleartext
+   `http://` is fine because this is a dev build.
+
+### Run the flows
+
+Prerequisites: Android emulator running with the dev client installed, Java, and Maestro
+(`C:\Users\<you>\.maestro\bin\maestro.bat`, not on PATH by default). Find the emulator serial with
+`adb devices` (for example `emulator-5554`). Always pass `--device` / `-s` so a physical phone is not touched.
+
+One-time device setup: turn off the dev client's floating **Tools** (gear) button, which sits on top of
+the Dashboard's Logout link and would take the flows' taps. Open the dev menu (tap the gear, or press
+`m` in the Metro terminal), then switch **Tools button** off. The setting is kept until you switch it
+back on; the dev menu still opens by shaking the device or pressing `m` in Metro.
+
+A physical phone works too (pass its serial instead), but the flows sign in and out of the app, and
+some phones (OnePlus/ColorOS) ask you to approve installing Maestro's helper apps on screen.
+
+1. Start a test API on port 8001 with its own temporary database, so test accounts never reach
+   your dev database (PowerShell, from `smart-home-api/`; stage 1 needs no secrets):
+   ```
+   $env:DATABASE_URL = "sqlite+aiosqlite:///$env:TEMP/e2e.db"
+   $env:AUTH_RATE_LIMIT_PER_MINUTE = "1000"   # the flows make many auth calls from one IP
+   .venv\Scripts\alembic upgrade head
+   .venv\Scripts\uvicorn app.main:app --host 127.0.0.1 --port 8001
+   ```
+   The API must include the phone country allow-list (T21).
+2. Map the ports on the emulator:
+   ```
+   adb -s emulator-5554 reverse tcp:8000 tcp:8001   # app -> test API
+   adb -s emulator-5554 reverse tcp:8081 tcp:8081   # dev client -> Metro
+   ```
+3. Start Metro with `.env` pointing at `http://localhost:8000`:
+   ```
+   npx expo start --dev-client
+   ```
+4. Run the flows:
+   ```
+   maestro test e2e/ --device emulator-5554
+   maestro test e2e/register.yaml --device emulator-5554    # a single flow
+   ```
+
+Each flow opens the dev client onto Metro with the deep link
+`exp+smart-home-mobile-app://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081`
+closes the dev menu or its onboarding popup if either shows, and logs out if the app is signed in.
+It logs out instead of clearing app data because some phones refuse to let adb clear it.
+First runs wait for the bundle (up to 2 minutes).
+
+### Selectors
+
+Flows match visible text and accessibility labels (for example `Create an account`,
+`Country code, India +91`), the button test ids `button-create-account` and `button-sign-in`
+(the screen titles use the same words, so text would be ambiguous), and the text-field test ids `input-name`, `input-email`,
+`input-phone-optional`, `input-password`, `input-confirm-password`. The test id is derived from the
+field label in `TextField`, and a button's from its title in `PrimaryButton`.

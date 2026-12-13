@@ -1,0 +1,31 @@
+# E2E 5: register an email that is already taken and see the clear error under Email.
+appId: com.smarthome.app
+env:
+  NAME: E2E Tester
+  PASSWORD: E2e-password-123
+---
+- evalScript: ${output.email = 'e2e.' + Date.now() + '@example.com'}
+- runFlow: subflows/launch-clean.yaml
+- runFlow:
+    file: subflows/register.yaml
+    env:
+      NAME: ${NAME}
+      EMAIL: ${output.email}
+      PASSWORD: ${PASSWORD}
+- runFlow: subflows/logout.yaml
+# Same email again.
+- runFlow:
+    file: subflows/fill-register.yaml
+    env:
+      NAME: Second Tester
+      EMAIL: ${output.email}
+      PASSWORD: ${PASSWORD}
+- scrollUntilVisible:
+    element:
+      id: 'button-create-account'
+- tapOn:
+    id: 'button-create-account'
+- extendedWaitUntil:
+    visible: 'An account with this email already exists.'
+    timeout: 20000
+- assertVisible: 'Create your account'

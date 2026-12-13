@@ -1,0 +1,30 @@
+# From the Login screen: open Register and fill name, email, password, confirm password.
+# Hides the keyboard and scrolls before the lower fields, which a small screen's keyboard covers.
+# Does not submit. Needs env NAME, EMAIL, PASSWORD.
+appId: com.smarthome.app
+---
+- tapOn: 'Create an account'
+- assertVisible: 'Create your account'
+- tapOn:
+    id: 'input-name'
+- inputText: ${NAME}
+- tapOn:
+    id: 'input-email'
+- inputText: ${EMAIL}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: 'input-password'
+    centerElement: true
+- tapOn:
+    id: 'input-password'
+- inputText: ${PASSWORD}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: 'input-confirm-password'
+    centerElement: true
+- tapOn:
+    id: 'input-confirm-password'
+- inputText: ${PASSWORD}
+- hideKeyboard

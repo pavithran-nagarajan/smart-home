@@ -1,0 +1,28 @@
+# Opens the installed dev client onto Metro (adb reverse tcp:8081 must be set) and waits until
+# the app has rendered. Does not clear state. Handles the one-time dev-menu onboarding popup.
+appId: com.smarthome.app
+---
+- openLink:
+    link: exp+smart-home-mobile-app://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081
+# Either the app (Login or Dashboard) or the dev-menu onboarding popup shows up first.
+- extendedWaitUntil:
+    visible: 'Welcome back|Welcome, .*|Continue'
+    timeout: 120000
+- runFlow:
+    when:
+      visible: 'Continue'
+    commands:
+      - tapOn: 'Continue'
+- extendedWaitUntil:
+    visible: 'Welcome back|Welcome, .*'
+    timeout: 60000
+# The dev client can pop its dev menu over the app on launch; close it with Back.
+- waitForAnimationToEnd:
+    timeout: 3000
+- runFlow:
+    when:
+      visible: 'Toggle performance monitor'
+    commands:
+      - pressKey: Back
+      - waitForAnimationToEnd:
+          timeout: 3000

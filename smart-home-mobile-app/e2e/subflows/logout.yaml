@@ -1,0 +1,10 @@
+# From the Dashboard: Logout, confirm the alert, land on Login.
+appId: com.smarthome.app
+---
+- tapOn: 'Logout'
+- assertVisible: 'Log out?'
+# Android may render alert buttons in capitals, so match case-insensitively.
+- tapOn: '(?i)log out'
+- extendedWaitUntil:
+    visible: 'Welcome back'
+    timeout: 20000

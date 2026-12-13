@@ -1,0 +1,18 @@
+# From the Login screen: register a new account and land on the Dashboard.
+# Needs env NAME, EMAIL, PASSWORD. No phone number.
+appId: com.smarthome.app
+---
+- runFlow:
+    file: fill-register.yaml
+    env:
+      NAME: ${NAME}
+      EMAIL: ${EMAIL}
+      PASSWORD: ${PASSWORD}
+- scrollUntilVisible:
+    element:
+      id: 'button-create-account'
+- tapOn:
+    id: 'button-create-account'
+- extendedWaitUntil:
+    visible: 'Welcome, ${NAME}'
+    timeout: 20000

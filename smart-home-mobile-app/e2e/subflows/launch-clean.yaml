@@ -1,0 +1,12 @@
+# Start from a signed-out app, then open it onto Metro.
+# Signs out through the UI instead of `launchApp: clearState`, because some phones
+# (OnePlus/ColorOS, for example) refuse to let adb clear an app's data.
+appId: com.smarthome.app
+---
+- stopApp
+- runFlow: open-app.yaml
+- runFlow:
+    when:
+      visible: 'Welcome, .*'
+    file: logout.yaml
+- assertVisible: 'Welcome back'

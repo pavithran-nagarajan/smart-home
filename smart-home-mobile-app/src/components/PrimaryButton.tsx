@@ -8,6 +8,8 @@ interface Props {
   /** `link` is a text-only button for secondary actions. */
   variant?: 'primary' | 'link';
   accessibilityLabel?: string;
+  /** Defaults to `button-<title in kebab case>`, for end-to-end tests. */
+  testID?: string;
 }
 
 export default function PrimaryButton({
@@ -17,11 +19,19 @@ export default function PrimaryButton({
   disabled = false,
   variant = 'primary',
   accessibilityLabel,
+  testID,
 }: Props) {
   const inactive = disabled || loading;
   const isLink = variant === 'link';
   return (
     <Pressable
+      testID={
+        testID ??
+        `button-${title
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '')}`
+      }
       onPress={inactive ? undefined : onPress}
       disabled={inactive}
       accessibilityRole="button"

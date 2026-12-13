@@ -37,6 +37,10 @@ export default function TextField({
       <View style={[styles.inputRow, error ? styles.inputError : null]}>
         {leading}
         <TextInput
+          testID={`input-${label
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-|-$/g, '')}`}
           {...inputProps}
           ref={inputRef}
           onFocus={(event) => {

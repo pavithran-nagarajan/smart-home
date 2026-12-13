@@ -1,0 +1,66 @@
+# E2E 6: phone field. India + 9 digits shows the India length error; switching to Singapore
+# re-checks it (8 digits needed); Singapore + 8 digits registers and lands on the Dashboard.
+# Fake number only.
+appId: com.smarthome.app
+env:
+  NAME: E2E Tester
+  PASSWORD: E2e-password-123
+---
+- evalScript: ${output.email = 'e2e.' + Date.now() + '@example.com'}
+- runFlow: subflows/launch-clean.yaml
+- runFlow:
+    file: subflows/fill-register.yaml
+    env:
+      NAME: ${NAME}
+      EMAIL: ${output.email}
+      PASSWORD: ${PASSWORD}
+# India is the default country.
+- scrollUntilVisible:
+    element:
+      id: 'input-phone-optional'
+- assertVisible: "Country code, India \\+91"
+- tapOn:
+    id: 'input-phone-optional'
+- inputText: '812345678'
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: 'button-create-account'
+- tapOn:
+    id: 'button-create-account'
+- extendedWaitUntil:
+    visible: 'Enter a 10-digit phone number for India.'
+    timeout: 10000
+# Switch country: the error is re-checked for the touched field.
+- tapOn: "Country code, India \\+91"
+- tapOn: "Singapore \\+65"
+- assertVisible: "Country code, Singapore \\+65"
+- assertVisible: 'Enter an 8-digit phone number for Singapore.'
+# Start a fresh form for the Singapore case rather than editing the number in place: a tap can
+# leave the cursor mid-text, so erasing would not reliably clear it. Leaving Register resets it.
+- tapOn: 'I already have an account'
+- assertVisible: 'Welcome back'
+- runFlow:
+    file: subflows/fill-register.yaml
+    env:
+      NAME: ${NAME}
+      EMAIL: ${output.email}
+      PASSWORD: ${PASSWORD}
+- scrollUntilVisible:
+    element:
+      id: 'input-phone-optional'
+- tapOn: "Country code, India \\+91"
+- tapOn: "Singapore \\+65"
+- assertVisible: "Country code, Singapore \\+65"
+- tapOn:
+    id: 'input-phone-optional'
+- inputText: '81234567'
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: 'button-create-account'
+- tapOn:
+    id: 'button-create-account'
+- extendedWaitUntil:
+    visible: 'Welcome, E2E Tester'
+    timeout: 20000
