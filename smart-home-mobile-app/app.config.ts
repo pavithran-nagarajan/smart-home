@@ -9,7 +9,11 @@ const config: ExpoConfig = {
   version: '1.0.0',
   orientation: 'portrait',
   icon: './assets/icon.png',
-  plugins: ['expo-dev-client'],
+  plugins: [
+    'expo-dev-client',
+    // Pin CMake so Windows builds avoid ninja's 260-character path limit.
+    ['./plugins/withAndroidCmakeVersion', { version: '4.1.2' }],
+  ],
   android: {
     package: 'com.smarthome.app', // placeholder, see design Q11
     adaptiveIcon: {
