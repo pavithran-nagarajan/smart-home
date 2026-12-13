@@ -1,0 +1,180 @@
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+
+import { queryClient } from '../../src/api/queryClient';
+import type { AuthOut } from '../../src/api/types';
+import LoginScreen from '../../src/screens/LoginScreen';
+import { useAuthStore } from '../../src/store/authStore';
+import { apiResponse, renderWithProviders } from '../testUtils';
+
+const AUTH: AuthOut = {
+  access_token: 'tok-1',
+  token_type: 'bearer',
+  expires_at: '2027-01-01T00:00:00Z',
+  user: { id: 'u1', name: 'Asha', email: 'asha@example.com', phone: null, created_at: 'x' },
+  home: { id: 'h1', name: "Asha's Home", role: 'owner' },
+};
+
+const fetchMock = jest.fn();
+function RegisterStub() {
+  return null;
+}
+
+const Stack = createNativeStackNavigator();
+
+async function renderLogin() {
+  return await renderWithProviders(
+    <Stack.Navigator>
+      <Stack.Screen name="Login" component={LoginScreen as never} />
+      <Stack.Screen name="Register" component={RegisterStub} />
+    </Stack.Navigator>,
+  );
+}
+
+async function fill(email: string, password: string) {
+  await fireEvent.changeText(screen.getByLabelText('Email'), email);
+  await fireEvent.changeText(screen.getByLabelText('Password'), password);
+}
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  queryClient.clear();
+  useAuthStore.setState({ status: 'signedOut', token: null });
+});
+
+describe('LoginScreen', () => {
+  it('validates email format and empty password without calling the API', async () => {
+    await renderLogin();
+    await fill('nope', '');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('Enter a valid email address.')).toBeOnTheScreen();
+    expect(screen.getByText('Enter your password.')).toBeOnTheScreen();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('signs in on success and passes the trimmed email', async () => {
+    fetchMock.mockResolvedValue(apiResponse(200, AUTH));
+    await renderLogin();
+    await fill(' asha@example.com ', 'secret-pw');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(useAuthStore.getState().status).toBe('signedIn'));
+    expect(useAuthStore.getState().token).toBe('tok-1');
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.test.example/api/v1/auth/login');
+    expect(JSON.parse(init.body as string)).toEqual({
+      email: 'asha@example.com',
+      password: 'secret-pw',
+    });
+  });
+
+  it('shows a loading state and disables the form while submitting', async () => {
+    let resolve!: (value: unknown) => void;
+    fetchMock.mockReturnValue(new Promise((r) => (resolve = r)));
+    await renderLogin();
+    await fill('asha@example.com', 'secret-pw');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Sign in' }).props.accessibilityState,
+      ).toMatchObject({ busy: true, disabled: true }),
+    );
+    expect(screen.getByLabelText('Email').props.editable).toBe(false);
+    expect(screen.getByLabelText('Password').props.editable).toBe(false);
+
+    await act(async () => resolve(apiResponse(200, AUTH)));
+  });
+
+  it('shows the generic message on 401 and nothing more specific', async () => {
+    fetchMock.mockResolvedValue(
+      apiResponse(401, {
+        error: { code: 'invalid_credentials', message: 'Email or password is incorrect' },
+      }),
+    );
+    await renderLogin();
+    await fill('asha@example.com', 'wrong-pw');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Email or password is incorrect');
+    expect(useAuthStore.getState().status).toBe('signedOut');
+    // The form is usable again.
+    expect(screen.getByLabelText('Email').props.editable).toBe(true);
+  });
+
+  it('shows the server message on 429', async () => {
+    fetchMock.mockResolvedValue(
+      apiResponse(
+        429,
+        { error: { code: 'rate_limited', message: 'Too many attempts. Try again in a minute.' } },
+        { 'Retry-After': '60' },
+      ),
+    );
+    await renderLogin();
+    await fill('asha@example.com', 'pw');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('Too many attempts. Try again in a minute.')).toBeOnTheScreen();
+  });
+
+  it('shows the network message when the server is unreachable', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Network request failed'));
+    await renderLogin();
+    await fill('asha@example.com', 'pw');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+    expect(
+      await screen.findByText("Can't reach your home server. Check your connection."),
+    ).toBeOnTheScreen();
+  });
+
+  it('maps a 422 field error onto the field', async () => {
+    fetchMock.mockResolvedValue(
+      apiResponse(422, {
+        error: {
+          code: 'validation_error',
+          message: 'Some fields are invalid.',
+          fields: { email: 'Enter a valid email address.' },
+        },
+      }),
+    );
+    await renderLogin();
+    await fill('a@b.co', 'pw');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('Enter a valid email address.')).toBeOnTheScreen();
+  });
+
+  it('shows a generic message on a server error', async () => {
+    fetchMock.mockResolvedValue(
+      apiResponse(500, { error: { code: 'internal_error', message: 'Something went wrong.' } }),
+    );
+    await renderLogin();
+    await fill('asha@example.com', 'pw');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('Something went wrong. Please try again.')).toBeOnTheScreen();
+  });
+
+  it('clears the banner on the next attempt', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        apiResponse(401, { error: { code: 'invalid_credentials', message: 'x' } }),
+      )
+      .mockResolvedValueOnce(apiResponse(200, AUTH));
+    await renderLogin();
+    await fill('asha@example.com', 'bad');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+    await screen.findByText('Email or password is incorrect');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(useAuthStore.getState().status).toBe('signedIn'));
+  });
+
+  it('opens Register from the Create an account link', async () => {
+    await renderLogin();
+    await fireEvent.press(screen.getByRole('button', { name: 'Create an account' }));
+    await waitFor(() => expect(screen.queryByLabelText('Email')).toBeNull());
+  });
+
+  it('masks the password and offers a show toggle', async () => {
+    await renderLogin();
+    expect(screen.getByLabelText('Password').props.secureTextEntry).toBe(true);
+    await fireEvent.press(screen.getByLabelText('Show Password'));
+    expect(screen.getByLabelText('Password').props.secureTextEntry).toBe(false);
+  });
+});

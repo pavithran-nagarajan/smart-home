@@ -1,13 +1,12 @@
-import re
 from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, ValidationInfo, field_validator
 
+from app.core.phone import validate_phone
 from app.schemas.home import HomeOut
 from app.schemas.user import UserOut
 
-_PHONE_RE = re.compile(r"^\+[1-9]\d{7,14}$")
 _MAX_EMAIL = 254
 
 
@@ -55,9 +54,7 @@ class RegisterIn(BaseModel):
     @field_validator("phone", mode="after")
     @classmethod
     def _check_phone(cls, value: str | None) -> str | None:
-        if value is not None and not _PHONE_RE.fullmatch(value):
-            raise ValueError("Enter a phone number like +919876543210.")
-        return value
+        return validate_phone(value) if value is not None else None
 
     @field_validator("password", mode="after")
     @classmethod

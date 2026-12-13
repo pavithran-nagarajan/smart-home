@@ -40,13 +40,23 @@ def test_register_in_normalises() -> None:
     assert m.phone is None
 
 
-@pytest.mark.parametrize("phone", ["+919876543210", "+12345678", "+123456789012345"])
+@pytest.mark.parametrize("phone", ["+919876543210", "+6581234567", "  +6581234567  "])
 def test_phone_valid(phone: str) -> None:
-    assert make_in(phone=phone).phone == phone
+    assert make_in(phone=phone).phone == phone.strip()
 
 
 @pytest.mark.parametrize(
-    "phone", ["9876543210", "+0123456789", "+1234567", "+1234567890123456", "+91 98765", "abc"]
+    "phone",
+    [
+        "9876543210",
+        "+0123456789",
+        "+12345678",
+        "+123456789012345",
+        "+91 98765",
+        "+91987654321",
+        "+65812345",
+        "abc",
+    ],
 )
 def test_phone_invalid(phone: str) -> None:
     with pytest.raises(ValidationError):

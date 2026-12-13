@@ -2,8 +2,8 @@
 
 Requirement: [docs/requirements/001-user-registration.md](../requirements/001-user-registration.md)
 Also reads: [000 Product goals](../requirements/000-product-goals.md), [requirements README (standing decisions)](../requirements/README.md)
-ADRs: [0001 Opaque session tokens](../adr/0001-opaque-server-side-session-tokens.md), [0002 SQLite WAL + async SQLAlchemy](../adr/0002-sqlite-wal-async-sqlalchemy.md), [0003 Home membership and registration policy](../adr/0003-home-membership-and-registration-policy.md)
-Status: Draft for review. Date: 2026-12-12
+ADRs: [0001 Opaque session tokens](../adr/0001-opaque-server-side-session-tokens.md), [0002 SQLite WAL + async SQLAlchemy](../adr/0002-sqlite-wal-async-sqlalchemy.md), [0003 Home membership and registration policy](../adr/0003-home-membership-and-registration-policy.md), [0004 Phone as E.164 with a country allow-list](../adr/0004-phone-stored-as-e164-with-country-allowlist.md)
+Status: Draft for review. Date: 2026-12-12. Updated 2026-12-13 for the phone change in the requirement (country-code dropdown plus a digits-only number). See Q4, Q12 to Q15, sections 5.2, 8, 9, 10 and 11, and tasks T21 to T25.
 
 ---
 
@@ -25,13 +25,17 @@ These decisions were made where the requirement is silent. Each one should be co
 | Q1 | Where does "the home's name" come from? The form has no home field. | Registration auto-creates one home named `"<first word of name>'s Home"`. Renaming a home is a later feature. (ADR 0003) |
 | Q2 | Should anyone who can reach the API be able to register? | **Confirmed by user 2026-12-13.** Yes by default. `REGISTRATION_ENABLED=false` turns registration off once the household is set up. Registration does not close automatically after the first user. (ADR 0003) |
 | Q3 | Password rules? | Length 8 to 128 characters, no composition rules (NIST 800-63B style). Must not be the same as the email. Confirm password is checked on the client only. |
-| Q4 | Phone format? | Optional. If given, it must be E.164 (`+` followed by 8 to 15 digits, for example `+919876543210`). The app shows a hint. The phone is not verified in this stage; it is only stored for later SMS alerts. |
+| Q4 | Phone format? | **Changed by the requirement 2026-12-13.** The phone is optional and entered as two fields: a country-code dropdown with exactly two options, **India (+91)** then **Singapore (+65)**, and a digits-only number. The number must be 10 digits for India and 8 for Singapore. The app joins the two into one E.164 string (`+919876543210`, `+6581234567`) and sends it as the existing `phone` field. The server accepts only those two dial codes, each with its exact length (ADR 0004). The phone is not verified in this stage; it is only stored for later SMS alerts. |
 | Q5 | How long does "stay signed in" last? | 30 days of inactivity, sliding, with a 180-day absolute cap, after which the user must log in again. (ADR 0001) |
 | Q6 | The "email already in use" error tells someone that an account exists for that email. | Accepted, because the acceptance criteria ask for it. It is mitigated by rate limiting and the registration flag. |
 | Q7 | Secure token storage library? | `react-native-keychain`, following the standing developer rules. It is wrapped in `src/auth/tokenStorage.ts` so it can be swapped for `expo-secure-store` if keychain causes build trouble. |
 | Q8 | What does the dashboard do when the home server is unreachable but a token exists? | It still opens the dashboard (acceptance: "goes straight to the dashboard") and shows a "Can't reach your home server" banner with a Retry button. Only a 401 sends the user back to Login. |
 | Q9 | Python tooling? | **Confirmed by user 2026-12-13.** Python 3.14 (the version installed on the home machine). Standard-library `venv` + `pip` with `pyproject.toml` (dev tools in a `dev` optional-dependency group); uv is not installed. Lint with `ruff`, type-check with `mypy --strict` on `app/`. |
 | Q10 | Expo SDK version? | Latest stable Expo SDK at scaffold time, TypeScript template, with `expo-dev-client` (dev builds, not Expo Go). The version is pinned in `package.json` once chosen. |
+| Q12 | Which country is selected when the Register screen opens? | **Confirmed by user 2026-12-13.** **India (+91)**. It is first in the list and matches the previous "+91..." hint. The dropdown always has a value and never shows "none". |
+| Q13 | What happens to the country when the number is left blank? | **Confirmed by user 2026-12-13.** The country is ignored. A blank number (empty or only spaces) means no phone: the app leaves `phone` out of the request and the server stores null. Nothing is checked about the country in that case. |
+| Q14 | Digit rules beyond length (for example, Indian mobiles start with 6 to 9, Singapore numbers with 3, 6, 8 or 9)? | **Confirmed by user 2026-12-13: not added.** Only what the user asked for is enforced: ASCII digits 0 to 9 only, and the exact length for the country. A leading 0 counts as a digit, so `09876543210` (11 digits) fails the India length check. Leading-digit rules can be added later; it would be a one-line change on each side. |
+| Q15 | Spaces, dashes or a pasted "+91" inside the number field? | Leading and trailing spaces are trimmed. Anything else that is not a digit (inner spaces, `-`, `+`, brackets) shows the error "Use digits only, without the country code." The app does not silently remove characters, so the user sees exactly the number that is saved. The input uses the `number-pad` keyboard, so in practice only pasting can produce non-digits. |
 
 ---
 
@@ -75,6 +79,7 @@ smart-home-api/
       security.py          # hash/verify password (pwdlib argon2), token gen + sha256
       errors.py            # AppError + handlers -> uniform error body
       rate_limit.py        # in-memory sliding-window limiter
+      phone.py             # phone country allow-list + validate_phone() (added 2026-12-13, T21)
     db/
       base.py              # DeclarativeBase, naming convention, UTCDateTime type
       session.py           # async engine, pragmas listener, get_db dependency
@@ -155,10 +160,32 @@ Request `RegisterIn`:
 | --- | --- | --- |
 | `name` | str | Trimmed, 1 to 100 characters |
 | `email` | EmailStr | Up to 254 characters, normalised |
-| `phone` | str or null | Optional. An empty string is treated as null. If present it must match `^\+[1-9]\d{7,14}$` |
+| `phone` | str or null | Optional. Leading and trailing whitespace is trimmed, and an empty string is treated as null. If present it must be E.164 for an allowed country; see "Phone rules" below (changed 2026-12-13) |
 | `password` | str | 8 to 128 characters, not equal to the email (case-insensitive) |
 
 Note: `confirm_password` is not sent. The app checks it.
+
+#### Phone rules (changed 2026-12-13, ADR 0004)
+- **Shape decision.** The request keeps one `phone` field holding E.164, for example `+919876543210` or `+6581234567`. It is not split into separate country and number fields. Reasons:
+  - The request and response contracts stay the same.
+  - The existing `users.phone String(20)` column fits, so there is no migration.
+  - E.164 is the format the later SMS providers need.
+  - The country dropdown is a UI concern. The app joins the dial code and the digits before sending.
+- **Allow-list.** The server keeps it in code, in `app/core/phone.py`. The table is ordered by country name, and the app has the same table:
+
+  | Country | ISO | Dial code | National digits |
+  | --- | --- | --- | --- |
+  | India | IN | `+91` | exactly 10 |
+  | Singapore | SG | `+65` | exactly 8 |
+- **Validation order** (after trimming, with empty treated as null). The first failing check decides the message:
+  1. The value must start with `+91` or `+65`. Otherwise the error is **"Choose India (+91) or Singapore (+65)."** This also covers a missing `+` and every other country code.
+  2. The rest must be ASCII digits `[0-9]` only. Use a regex, not `str.isdigit()`, which also accepts non-ASCII digits. Otherwise the error is **"Use digits only, without the country code."**
+  3. The rest must have exactly the country's length. Otherwise the error is **"Enter a 10-digit phone number for India."** or **"Enter an 8-digit phone number for Singapore."**
+- No leading-digit rules are applied (Q14). The value is stored exactly as validated.
+- Errors use the normal 422 body, always under the `phone` key: `{"error":{"code":"validation_error","message":"Some fields are invalid.","fields":{"phone":"Enter a 10-digit phone number for India."}}}`.
+- The app uses the same digit and length messages, word for word. So a client-side error and a server-side error look the same to the user.
+- **Response.** Unchanged and backward compatible: `UserOut.phone` is still `str | null` in E.164. The app does not need to split it in stage 1, because nothing displays the phone yet.
+- **Storage.** No schema change and no new Alembic migration. `0001_initial_auth` stays untouched. Rows saved under the old generic E.164 rule are not rewritten (development data only, ADR 0004).
 
 Responses:
 - `201` `AuthOut`. In one transaction the server creates the user, the home (named per Q1), the owner membership and a session. The user is signed in straight away.
@@ -213,7 +240,7 @@ All tables use the portable types from ADR 0002. `created_at` and `updated_at` a
 | id | Uuid | PK |
 | name | String(100) | NOT NULL |
 | email | String(254) | NOT NULL, UNIQUE (`uq_users_email`), stored normalised |
-| phone | String(20) | NULL |
+| phone | String(20) | NULL. E.164 for an allowed country (`+91` with 10 digits or `+65` with 8 digits, which is 13 or 11 characters). Enforced by the API, not by a DB CHECK, so adding a country needs no migration |
 | password_hash | String(255) | NOT NULL |
 | is_active | Boolean | NOT NULL, default true |
 | created_at, updated_at | UTCDateTime | NOT NULL |
@@ -257,6 +284,7 @@ Client IP addresses are not stored, which keeps personal data to a minimum.
   - Reads the URL from `Settings`, not from `alembic.ini`.
 - Tests: upgrade to head and downgrade to base on a fresh SQLite file both succeed. After upgrade, `PRAGMA journal_mode` returns `wal` and `PRAGMA foreign_keys` returns `1`.
 - Cleanup: expired or revoked sessions older than 30 days can be purged by a later worker task. Listed under Later; not needed now.
+- Phone change (2026-12-13): **no new migration**. The existing nullable `phone String(20)` column holds the E.164 value. A DB CHECK constraint was considered and rejected. SQLite would need a batch table rebuild to add it, and every new country would need another migration. The API is the only writer.
 
 ---
 
@@ -289,6 +317,7 @@ smart-home-mobile-app/
     auth/
       tokenStorage.ts      # getToken / setToken / clearToken (react-native-keychain)
       validation.ts        # zod schemas for register/login forms
+      phoneCountries.ts    # PHONE_COUNTRIES allow-list (India, Singapore), mirrors app/core/phone.py (T22)
     store/
       authStore.ts         # zustand
     navigation/
@@ -300,6 +329,7 @@ smart-home-mobile-app/
       DashboardScreen.tsx
     components/
       TextField.tsx  PrimaryButton.tsx  ComingSoonCard.tsx  ErrorBanner.tsx
+      CountryCodeSelect.tsx  # JS-only dropdown (RN core Modal + Pressable), no native module (T23)
   __tests__/
   e2e/
 ```
@@ -331,15 +361,63 @@ smart-home-mobile-app/
   - A network error shows "Can't reach your home server. Check your connection."
 
 **Register**
-- Fields: Name, Email, Phone (optional, hint "+91..."), Password, Confirm password.
+- Fields: Name, Email, Phone (optional: a country-code dropdown plus a number), Password, Confirm password.
 - Client validation:
   - The zod rules mirror the server rules.
   - Confirm password must match, with the error "Passwords do not match".
 - Error handling:
   - 409 `email_taken` puts "An account with this email already exists." under the Email field.
-  - 422 `fields` are mapped onto their inputs.
+  - 422 `fields` are mapped onto their inputs. The server's `phone` key maps to the `phoneNumber` form field (see below).
   - 403 `registration_disabled` shows a banner.
 - On 201, `signIn(auth)` runs and the navigator shows the Dashboard.
+
+#### Phone field (changed 2026-12-13, ADR 0004)
+**Allow-list constant.** `src/auth/phoneCountries.ts` holds one constant that mirrors the server table in 5.2:
+```
+PHONE_COUNTRIES = [
+  { iso: 'IN', name: 'India',     dialCode: '+91', digits: 10 },
+  { iso: 'SG', name: 'Singapore', dialCode: '+65', digits: 8 },
+] as const              // ordered by name; a unit test asserts the order
+type PhoneCountryIso = 'IN' | 'SG'
+DEFAULT_PHONE_COUNTRY: PhoneCountryIso = 'IN'      // Q12
+```
+
+**Form values.** The single `phone` value is replaced by two:
+- `phoneCountry: PhoneCountryIso`, default `'IN'`.
+- `phoneNumber: string`, default `''`.
+
+**zod rules** in `registerSchema`, in this order. Each error goes on `path: ['phoneNumber']`:
+1. Trim. If the result is empty, the phone is valid and the country is ignored (Q13).
+2. If it does not match `/^[0-9]+$/`, the error is "Use digits only, without the country code."
+3. If its length is not the selected country's `digits`, the error is "Enter a 10-digit phone number for India." or "Enter an 8-digit phone number for Singapore." The text comes from the constant, so it always matches the server word for word.
+
+**Request.** `toRegisterRequest` sends `phone: dialCode + trimmedDigits` when the number is not empty, and leaves `phone` out otherwise. `RegisterIn` in `src/api/types.ts` does not change.
+
+**422 mapping.** `RegisterScreen` maps the server field `phone` to the form field `phoneNumber`. Every other field keeps its name. An unknown key still goes to the banner, as it does now.
+
+**Layout.** Under the existing label "Phone (optional)" there is one row: `[ India (+91)  v ] [ number input ]`.
+- `TextField` gets one new optional prop, `leading?: ReactNode`. It is rendered inside the bordered input row, before the `TextInput`. The `CountryCodeSelect` is passed in through it.
+- The number input keeps the accessibility label "Phone (optional)", so the existing tests and E2E selectors still find it.
+- The hint under the row changes with the country: "10 digits, without +91" for India and "8 digits, without +65" for Singapore. It replaces the old "+91..." hint.
+- The number input uses `keyboardType="number-pad"`, `autoComplete="tel-national"` and `textContentType="telephoneNumber"`, plus `maxLength={15}`. That cap only guards against huge pastes. It is not set to the country length, because the input would then silently cut a pasted number instead of showing an error.
+- Focus order is unchanged: Email "next" goes to the number input, and the dropdown is reached by tapping.
+
+**Dropdown: `CountryCodeSelect`.** JS-only, built from React Native core components: `Pressable`, `Modal`, `View` and `Text`.
+- Props: `value: PhoneCountryIso`, `onChange(iso)`, `disabled?: boolean`.
+- Closed state: a `Pressable` that shows `"{name} ({dialCode})"` and a text caret.
+  - `accessibilityRole="button"`.
+  - `accessibilityLabel="Country code, {name} {dialCode}"`.
+  - `accessibilityHint="Opens the list of country codes"`.
+  - `accessibilityState={{ disabled, expanded: open }}`.
+- Open state: a core `Modal` with `transparent`, `animationType="fade"`, and `onRequestClose` (the Android back button) closing it.
+  - A full-screen backdrop `Pressable` also closes it.
+  - The panel lists `PHONE_COUNTRIES` in their constant order, each row 48 dp or taller.
+  - Each row has `accessibilityRole="radio"` and `accessibilityState={{ checked: iso === value }}`, and the selected row is marked visually.
+  - Tapping a row calls `onChange` and closes the modal.
+- It is disabled while the form is submitting, like the other inputs.
+- When the country changes, the screen calls `trigger('phoneNumber')`, but only if the number field has already been touched or submitted. That way a length error updates straight away without nagging an untouched field.
+- **No new dependency and no native code.** The change ships through Metro to the dev client already on the phone, and **no `npx expo run:android` rebuild is needed**. Native pickers such as `@react-native-picker/picker` were rejected: they would need a new dev-client build, and two options do not justify one.
+- Scale-up: if the list grows past about 10 countries, add a search box to the same modal, still JS-only.
 
 **Dashboard**
 - Header: "Welcome, {user.name}" and the home name below it. A Logout button sits in the header.
@@ -352,7 +430,8 @@ smart-home-mobile-app/
 - Every input has a label and `accessibilityLabel`.
 - Errors are announced to screen readers.
 - The keyboard "next" key moves between fields.
-- Screens that hold a password use `secureTextEntry` and `autoComplete` hints (`email`, `password`, `new-password`, `tel`).
+- Screens that hold a password use `secureTextEntry` and `autoComplete` hints (`email`, `password`, `new-password`, and `tel-national` for the phone number).
+- The country dropdown is reachable with TalkBack: it is a button with an expanded state, and its options are radio rows with a checked state.
 
 ---
 
@@ -378,6 +457,12 @@ smart-home-mobile-app/
   - `queryClient.clear()` runs on logout so the next user does not see cached data.
 - **Secrets**: none in this stage. All future secrets go in environment variables. `.env` is git-ignored and `.env.example` holds placeholders only.
 - **Input**: Pydantic strict-ish validation, with `extra="forbid"` on input models. Names are stored as given and must be rendered as plain text, which React Native does by default.
+- **Phone (2026-12-13)**:
+  - The server is the authority. The app's checks are only for user experience, and the API rejects any phone outside the allow-list or of the wrong length, whatever the client sends.
+  - The allow-list (+91 and +65 only) also limits where the later SMS alerts can send. This protects against SMS toll fraud to premium international numbers.
+  - Digits are checked as ASCII `[0-9]`, so Unicode digits and look-alike characters cannot get through.
+  - Phone numbers are personal data. They are never logged, error messages never echo them back, and the `/auth/*` request-body rule above already covers this.
+  - The phone is still not verified. See Later.
 
 ---
 
@@ -397,6 +482,13 @@ smart-home-mobile-app/
 | DB file or migrations missing | The app refuses to start with a clear log message ("run alembic upgrade head"). Tables are not auto-created |
 | Request timeout on mobile (10 s) | Shown as a network error, and the form can be submitted again |
 | Unhandled server exception | 500 `internal_error` "Something went wrong." with no stack trace in the body. The details are logged |
+| Phone number left blank, with any country selected | Registers with `phone = null`. The country is ignored (Q13) |
+| Phone number of the wrong length for the selected country | The client shows "Enter a 10-digit phone number for India." or "Enter an 8-digit phone number for Singapore." under the phone field and does not submit. If it is sent anyway, the server returns 422 with the same message under `fields.phone` |
+| Phone number with spaces, dashes or other non-digits (for example, pasted) | The client shows "Use digits only, without the country code." The server returns the same 422 message |
+| User changes the country after typing the number | The length error is re-checked straight away if the field was touched (for example, 8 digits is valid for Singapore and becomes an error after switching to India) |
+| API called with another country code, no `+`, or an old app build sending `+1...` | 422 `fields.phone` "Choose India (+91) or Singapore (+65)." The current app maps it under the phone field |
+| A dev database holds a phone saved under the old generic E.164 rule | Left as it is and returned as it is. It is not re-checked until a future edit-profile feature (ADR 0004) |
+| Dropdown open when the Android back button is pressed | The modal closes and the selection does not change. The screen stays open |
 
 ---
 
@@ -412,6 +504,14 @@ Backend (`smart-home-api/tests/`, pytest + httpx AsyncClient, temp SQLite file p
 8. Rate limiting: per-IP and per-email 429 with `Retry-After`.
 9. Error format: every error matches the `{error:{code,message,fields?}}` schema, and 422 is remapped.
 10. `/health`.
+11. Phone rules (2026-12-13), unit tests on `validate_phone` and API tests on register:
+    - Valid: `+919876543210` and `+6581234567` are stored and returned unchanged.
+    - Blank: `""` and `"   "` give null.
+    - Wrong length: India with 9 or 11 digits, Singapore with 7 or 9 digits, and a dial code with no number (`+91`, `+65`). Each gives the country-specific message.
+    - Non-digits: `+91 9876543210`, `+91-98765-43210`, `+9198765abcde`, and Unicode digits such as `+91` followed by ten Arabic-Indic digits. Each gives the digits-only message.
+    - Not allowed: `+12025550123`, `+447911123456`, `919876543210` (no `+`), `+0...`. Each gives the country message.
+    - The 422 body has the error under `fields.phone`.
+    - The old generic-E.164 cases `+12345678` and `+123456789012345` are now invalid. Update the existing parametrised tests rather than delete them.
 
 Mobile (`smart-home-mobile-app/__tests__/`, Jest + React Native Testing Library, API mocked):
 1. `tokenStorage` (keychain mocked).
@@ -421,6 +521,25 @@ Mobile (`smart-home-mobile-app/__tests__/`, Jest + React Native Testing Library,
 5. RegisterScreen: confirm-password mismatch, 409 shown on the email field, 422 field mapping, success.
 6. DashboardScreen: welcome line and home name, three Coming soon cards, offline banner and retry, logout flow.
 7. RootNavigator: splash, then the correct stack for each status.
+8. Phone validation (2026-12-13), in `validation.test.ts`:
+   - `PHONE_COUNTRIES` has exactly India then Singapore, sorted by name, with dial codes and lengths 10 and 8. The default is IN.
+   - A blank number passes with either country.
+   - Wrong length per country, and non-digits, give the exact messages from 5.2.
+   - `toRegisterRequest` sends `+91`/`+65` followed by the digits, and leaves `phone` out when the number is blank.
+9. `CountryCodeSelect`:
+   - The closed state shows "India (+91)".
+   - Pressing opens the modal with two options in order.
+   - Choosing Singapore calls `onChange('SG')` and closes the modal.
+   - The backdrop and `onRequestClose` close it without changing the value.
+   - The disabled state does not open.
+   - The accessibility role, label and checked state are correct.
+10. RegisterScreen phone:
+    - The dropdown defaults to India and the hint follows the country.
+    - Wrong length and non-digits block the submit with the error under the phone field.
+    - Switching the country re-checks the number.
+    - A valid Singapore number sends `+65...`.
+    - A blank number sends no `phone`.
+    - A server 422 `fields.phone` appears under the phone field.
 
 E2E (`smart-home-mobile-app/e2e/`, Maestro on an Android emulator against a local API):
 1. Register a new user, land on the dashboard.
@@ -428,6 +547,7 @@ E2E (`smart-home-mobile-app/e2e/`, Maestro on an Android emulator against a loca
 3. Log out, land on Login, and check the old token is rejected (API-level check by the tester).
 4. Log in with a wrong password and see the generic message.
 5. Register a duplicate email and see the clear error.
+6. (2026-12-13) Register with Singapore selected and an 8-digit number, and land on the dashboard. Separately, enter a 9-digit number with India selected and see the length error under the phone field.
 
 ---
 
@@ -437,6 +557,8 @@ E2E (`smart-home-mobile-app/e2e/`, Maestro on an Android emulator against a loca
 - "Signed-in devices" list and "sign out all devices".
 - Periodic purge of expired or revoked sessions (worker task).
 - Phone number verification before SMS alerts are enabled.
+- More phone countries, and leading-digit or mobile-only rules (Q14). Add an entry to both allow-lists, with no migration.
+- Showing and editing the phone on a profile screen. Split the stored E.164 value back into country and digits using the allow-list prefixes (ADR 0004).
 - Biometric unlock of the stored token (keychain access control).
 - WebSocket auth using the same session token, and signed MediaMTX stream URLs.
 - `docs/architecture.md` overview once Frigate/MQTT is designed.
@@ -445,6 +567,8 @@ E2E (`smart-home-mobile-app/e2e/`, Maestro on an Android emulator against a loca
 
 Additional open question:
 - **Q11**: Android application id and app display name. The placeholders are `com.smarthome.app` and "Smart Home". The user should choose the final values before the first release build, because the id cannot change afterwards.
+- **Q14** (2026-12-13): Should phone numbers also be checked for valid leading digits? For example, Indian mobiles start with 6 to 9, and Singapore numbers start with 3, 6, 8 or 9 (or 8 and 9 only, if only mobiles should receive SMS). This design enforces only digits-only and the exact length, as asked.
+- **Q12/Q13 confirmation**: India is selected by default, and a blank number ignores the country. Please confirm both.
 
 ---
 
@@ -495,7 +619,7 @@ Each task must end with the developer's standard checks passing for the project 
 **T6. Auth schemas and auth service: register**
 - Files: `app/schemas/{auth,user,home}.py`, `app/services/auth_service.py`, `tests/test_auth_service.py`.
 - Done when:
-  - `RegisterIn` validation implements section 5.2: normalisation, phone E.164 with empty string treated as null, password rules, `extra="forbid"`.
+  - `RegisterIn` validation implements section 5.2: normalisation, phone E.164 with empty string treated as null, password rules, `extra="forbid"`. (The phone rule is tightened to the country allow-list by T21.)
   - `register()` creates the user, home (named per Q1), owner membership and session in one transaction and returns the plain token.
   - A duplicate email raises `email_taken`, caught from `IntegrityError`.
   - Unit tests cover the duplicate case and the home-name rule.
@@ -572,7 +696,7 @@ Each task must end with the developer's standard checks passing for the project 
 **T16. Shared form components and validation schemas**
 - Files: `src/components/{TextField,PrimaryButton,ErrorBanner,ComingSoonCard}.tsx`, `src/auth/validation.ts`, `__tests__/auth/validation.test.ts`.
 - Done when:
-  - The zod schemas mirror the server rules, including confirm-password matching and an optional E.164 phone.
+  - The zod schemas mirror the server rules, including confirm-password matching and an optional E.164 phone. (The phone becomes a country plus a number in T22.)
   - The components have accessibility labels.
 
 **T17. Login screen**
@@ -602,3 +726,69 @@ Each task must end with the developer's standard checks passing for the project 
 - Done when:
   - The five flows from section 11 pass on an Android emulator against a local API, with the base URL set to `http://10.0.2.2:8000` in dev.
   - The README explains how to set `EXPO_PUBLIC_API_BASE_URL`, build the dev client, and run the flows.
+
+### Phone country-code change (requirement change 2026-12-13, ADR 0004)
+Order: T21 can be done on its own. T22, then T23, then T24 build on the existing T16 and T18 code. T25 comes after T20. None of these tasks adds a native dependency, so the dev client already installed on the phone keeps working without `npx expo run:android`.
+
+**T21. Backend: phone country allow-list validation**
+- Files:
+  - `smart-home-api/app/core/phone.py` (new): a `PHONE_COUNTRIES` table (India +91 with 10 digits, Singapore +65 with 8 digits, ordered by name) and `validate_phone(value: str) -> str`, which raises `ValueError` with the 5.2 messages.
+  - `app/schemas/auth.py`: remove `_PHONE_RE`. The `_check_phone` validator calls `validate_phone`. The `_clean_phone` trim-and-empty-to-null behaviour stays.
+  - `tests/test_phone.py` (new).
+  - `tests/test_auth_service.py`: update `test_phone_valid` and `test_phone_invalid`.
+  - `tests/api/test_auth_api.py`: add 422 phone cases.
+- Done when:
+  - Every case in section 11 backend item 11 passes, with the exact messages.
+  - `+919876543210` and `+6581234567` register and are returned unchanged in `UserOut.phone`.
+  - Blank and whitespace phones are still null.
+  - The old cases `+12345678` and `+123456789012345` now return 422 "Choose India (+91) or Singapore (+65)."
+  - Digits are checked with an ASCII-only regex, and an Arabic-Indic digit case is tested.
+  - No model change and no new Alembic file. `alembic check` reports no diff.
+  - ruff, mypy (strict) and pytest are green.
+
+**T22. Mobile: phone countries constant and validation**
+- Files:
+  - `smart-home-mobile-app/src/auth/phoneCountries.ts` (new): `PHONE_COUNTRIES`, `PhoneCountryIso`, `DEFAULT_PHONE_COUNTRY = 'IN'`, and a helper that returns a country by ISO code.
+  - `src/auth/validation.ts`: replace `phone` and `E164` with `phoneCountry` and `phoneNumber`, following the rules in section 8. `toRegisterRequest` builds `dialCode + digits`.
+  - `__tests__/auth/validation.test.ts`: replace the phone cases.
+- Done when:
+  - The constant is India then Singapore, sorted by name, with lengths 10 and 8, and a test asserts the order.
+  - A blank number passes with either country.
+  - Non-digits give "Use digits only, without the country code."
+  - Wrong length gives "Enter a 10-digit phone number for India." or "Enter an 8-digit phone number for Singapore.", on path `phoneNumber`.
+  - `toRegisterRequest` returns `phone: '+6581234567'` for SG plus `81234567`, and leaves `phone` out when the number is blank.
+  - `RegisterIn` in `src/api/types.ts` is unchanged.
+  - tsc, eslint and jest are green. `RegisterScreen` may still fail to compile until T24; if so, do T22 to T24 on one branch and run the checks at the end of each task with only the RegisterScreen tests skipped, and remove the skip in T24.
+
+**T23. Mobile: `CountryCodeSelect` component and `TextField` `leading` prop**
+- Files:
+  - `smart-home-mobile-app/src/components/CountryCodeSelect.tsx` (new).
+  - `src/components/TextField.tsx`: add an optional `leading?: ReactNode`, rendered inside the input row before the `TextInput`.
+  - `__tests__/components.test.tsx`: add cases.
+- Done when:
+  - It uses only React Native core components (`Modal`, `Pressable`, `View`, `Text`), and `package.json` has no new dependency.
+  - It behaves as in section 8, and every item in section 11 mobile item 9 is tested.
+  - The existing `TextField` tests still pass unchanged.
+  - tsc, eslint and jest are green.
+
+**T24. Mobile: Register screen uses the country code and number**
+- Files:
+  - `smart-home-mobile-app/src/screens/RegisterScreen.tsx`:
+    - The default values are `phoneCountry: 'IN'` and `phoneNumber: ''`.
+    - `CountryCodeSelect` is passed as `leading` to the phone `TextField`.
+    - The hint follows the country.
+    - The keyboard is `number-pad`, with `maxLength={15}` and `autoComplete="tel-national"`.
+    - `trigger('phoneNumber')` runs on a country change once the field is touched or submitted.
+    - The server's `phone` 422 field maps to `phoneNumber`.
+  - `__tests__/screens/RegisterScreen.test.tsx`: update the phone tests.
+- Done when:
+  - Every item in section 11 mobile item 10 is tested and passes.
+  - The phone input keeps the accessibility label "Phone (optional)".
+  - The app hot-reloads onto the existing dev client and the dropdown works on the Android phone with no `npx expo run:android`. This is a manual check by the developer.
+  - tsc, eslint and jest are green.
+
+**T25. Maestro flow for the phone field** (after T20)
+- Files: `smart-home-mobile-app/e2e/register-phone.yaml` (new), and the flow list in `smart-home-mobile-app/README.md`.
+- Done when:
+  - E2E flow 6 from section 11 passes on an Android emulator against a local API that includes T21: register with Singapore and 8 digits and land on the dashboard; with India selected, 9 digits shows the length error.
+  - It uses fake numbers only (for example `+6581234567`), never real ones.

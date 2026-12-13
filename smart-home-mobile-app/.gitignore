@@ -46,3 +46,6 @@ yarn-error.*
 
 # IDE settings (Android Studio / JetBrains)
 .idea/
+
+# Jest coverage output
+coverage/

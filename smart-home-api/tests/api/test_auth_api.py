@@ -1,4 +1,5 @@
 import httpx
+import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
@@ -64,6 +65,38 @@ async def test_register_validation_422(api: httpx.AsyncClient) -> None:
     err = r.json()["error"]
     assert err["code"] == "validation_error"
     assert set(err["fields"]) >= {"name", "email", "phone", "password", "extra"}
+
+
+async def test_register_singapore_phone_201(api: httpx.AsyncClient) -> None:
+    r = await api.post(REGISTER, json={**REGISTER_BODY, "phone": "+6581234567"})
+    assert r.status_code == 201
+    assert r.json()["user"]["phone"] == "+6581234567"
+
+
+@pytest.mark.parametrize(
+    ("phone", "message"),
+    [
+        ("+12345678", "Choose India (+91) or Singapore (+65)."),
+        ("+123456789012345", "Choose India (+91) or Singapore (+65)."),
+        ("+447911123456", "Choose India (+91) or Singapore (+65)."),
+        ("919876543210", "Choose India (+91) or Singapore (+65)."),
+        ("+91987654321", "Enter a 10-digit phone number for India."),
+        ("+91", "Enter a 10-digit phone number for India."),
+        ("+658123456", "Enter an 8-digit phone number for Singapore."),
+        ("+91 9876543210", "Use digits only, without the country code."),
+        ("+91٩٨٧٦٥٤٣٢١٠", "Use digits only, without the country code."),
+    ],
+)
+async def test_register_bad_phone_422(api: httpx.AsyncClient, phone: str, message: str) -> None:
+    r = await api.post(REGISTER, json={**REGISTER_BODY, "phone": phone})
+    assert r.status_code == 422
+    assert r.json() == {
+        "error": {
+            "code": "validation_error",
+            "message": "Some fields are invalid.",
+            "fields": {"phone": message},
+        }
+    }
 
 
 async def test_register_password_equals_email_422(api: httpx.AsyncClient) -> None:
