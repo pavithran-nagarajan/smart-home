@@ -50,3 +50,17 @@ export function seedSignedIn(token = 'tok-1') {
   seedActiveServer();
   useAuthStore.setState({ status: 'signedIn', token, tokenServerId: TEST_SERVER_ID });
 }
+
+/**
+ * Route the Register screen's public status call (GET /auth/registration) to its own answer, so
+ * tests that script the register call with `fetchMock` are not disturbed by it.
+ */
+export function installFetch(
+  fetchMock: jest.Mock,
+  status: () => unknown = () => apiResponse(200, { open: true }),
+) {
+  globalThis.fetch = ((url: string, init?: RequestInit) =>
+    url.endsWith('/api/v1/auth/registration')
+      ? Promise.resolve(status())
+      : fetchMock(url, init)) as unknown as typeof fetch;
+}

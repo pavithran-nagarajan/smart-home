@@ -1,0 +1,63 @@
+# User management: an owner deletes a member. The member's token stops working and they cannot
+# sign in again. Needs the members test API on port 8003. Never clears app data.
+appId: com.smarthome.app
+env:
+  ADDRESS: 'localhost:8003'
+  PASSWORD: E2e-password-123
+---
+- runFlow: subflows/launch-clean.yaml
+- runFlow:
+    file: subflows/use-server.yaml
+    env:
+      ADDRESS: ${ADDRESS}
+- runScript:
+    file: scripts/members-api.js
+    env:
+      MODE: seed
+      COUNT: '1'
+      PASSWORD: ${PASSWORD}
+- runFlow:
+    file: subflows/sign-in.yaml
+    env:
+      EMAIL: ${output.ownerEmail}
+      PASSWORD: ${PASSWORD}
+- tapOn:
+    id: 'card-members'
+- extendedWaitUntil:
+    visible:
+      id: 'member-${output.m1Id}'
+    timeout: 30000
+- tapOn:
+    id: 'button-delete-account-${output.m1Id}'
+- assertVisible: 'Delete ${output.m1Name}.s account\?'
+- tapOn: '(?i)yes, delete'
+- extendedWaitUntil:
+    notVisible:
+      id: 'member-${output.m1Id}'
+    timeout: 20000
+# Host-side check: the deleted person's token is rejected.
+- runScript:
+    file: scripts/members-api.js
+    env:
+      MODE: check
+      CHECK: token-rejected
+      TOKEN: ${output.m1Token}
+      PASSWORD: ${PASSWORD}
+# And they cannot sign in again.
+- pressKey: Back
+- extendedWaitUntil:
+    visible: 'Welcome, .*'
+    timeout: 20000
+- runFlow: subflows/logout.yaml
+- tapOn:
+    id: 'input-email'
+- inputText: ${output.m1Email}
+- tapOn:
+    id: 'input-password'
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: 'button-sign-in'
+- extendedWaitUntil:
+    visible: 'Email or password is incorrect'
+    timeout: 20000

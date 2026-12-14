@@ -1,10 +1,13 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
 import ComingSoonCard from '../src/components/ComingSoonCard';
 import CountryCodeSelect from '../src/components/CountryCodeSelect';
+import BottomSheet from '../src/components/BottomSheet';
 import ErrorBanner from '../src/components/ErrorBanner';
+import NavCard from '../src/components/NavCard';
 import PrimaryButton from '../src/components/PrimaryButton';
+import RoleBadge from '../src/components/RoleBadge';
 import TextField from '../src/components/TextField';
 
 describe('TextField', () => {
@@ -171,5 +174,170 @@ describe('ComingSoonCard', () => {
     expect(screen.getByText('Cameras')).toBeOnTheScreen();
     expect(screen.getByText('Coming soon')).toBeOnTheScreen();
     expect(screen.getByLabelText('Cameras, coming soon')).toBeOnTheScreen();
+  });
+});
+
+describe('PrimaryButton danger variants', () => {
+  it.each(['danger', 'dangerLink'] as const)(
+    '%s is a button with its label and derived testID',
+    async (variant) => {
+      const onPress = jest.fn();
+      await render(<PrimaryButton title="Delete my account" variant={variant} onPress={onPress} />);
+      const button = screen.getByRole('button', { name: 'Delete my account' });
+      expect(button.props.testID).toBe('button-delete-my-account');
+      await fireEvent.press(button);
+      expect(onPress).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('danger is a red filled button with white text', async () => {
+    await render(<PrimaryButton title="Delete" variant="danger" onPress={() => undefined} />);
+    expect(screen.getByRole('button')).toHaveStyle({ backgroundColor: '#B3261E' });
+    expect(screen.getByText('Delete')).toHaveStyle({ color: '#fff' });
+  });
+
+  it('dangerLink is red text on no fill', async () => {
+    await render(<PrimaryButton title="Delete" variant="dangerLink" onPress={() => undefined} />);
+    expect(screen.getByRole('button')).toHaveStyle({ backgroundColor: 'transparent' });
+    expect(screen.getByText('Delete')).toHaveStyle({ color: '#B3261E' });
+  });
+
+  it('keeps a 48 dp touch target and honours a custom testID and label', async () => {
+    await render(
+      <PrimaryButton
+        title="Delete account"
+        variant="dangerLink"
+        onPress={() => undefined}
+        testID="button-delete-account-u1"
+        accessibilityLabel="Delete Ravi's account"
+      />,
+    );
+    const button = screen.getByLabelText("Delete Ravi's account");
+    expect(button.props.testID).toBe('button-delete-account-u1');
+    expect(button).toHaveStyle({ minHeight: 48 });
+  });
+
+  it('danger ignores presses while loading', async () => {
+    const onPress = jest.fn();
+    await render(<PrimaryButton title="Delete" variant="danger" onPress={onPress} loading />);
+    await fireEvent.press(screen.getByRole('button'));
+    expect(onPress).not.toHaveBeenCalled();
+  });
+});
+
+describe('ErrorBanner tone', () => {
+  it('defaults to the assertive error tone', async () => {
+    await render(<ErrorBanner message="Oops" />);
+    expect(screen.getByRole('alert').props.accessibilityLiveRegion).toBe('assertive');
+  });
+
+  it('info tone is polite and uses the calm colours', async () => {
+    await render(<ErrorBanner message="You've been signed out." tone="info" />);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent("You've been signed out.");
+    expect(alert.props.accessibilityLiveRegion).toBe('polite');
+    expect(alert).toHaveStyle({ color: '#1B3A63' });
+  });
+});
+
+describe('RoleBadge', () => {
+  it.each([
+    ['owner', 'Owner'],
+    ['member', 'Member'],
+    ['you', 'You'],
+  ] as const)('%s shows %s', async (kind, text) => {
+    await render(<RoleBadge kind={kind} testID={`badge-${kind}`} />);
+    expect(screen.getByText(text)).toBeOnTheScreen();
+    expect(screen.getByTestId(`badge-${kind}`)).toBeOnTheScreen();
+  });
+
+  it('owner is blue on light blue and member is grey', async () => {
+    await render(
+      <>
+        <RoleBadge kind="owner" />
+        <RoleBadge kind="member" />
+      </>,
+    );
+    expect(screen.getByText('Owner')).toHaveStyle({ color: '#1A5FD0' });
+    expect(screen.getByText('Member')).toHaveStyle({ color: '#5F6B7A' });
+  });
+});
+
+describe('NavCard', () => {
+  it('is a button with a label and hint, and shows the caption', async () => {
+    const onPress = jest.fn();
+    await render(
+      <NavCard
+        title="Members"
+        caption="Manage people and registration"
+        accessibilityHint="Opens the list of people in this home"
+        onPress={onPress}
+        testID="card-members"
+      />,
+    );
+    const card = screen.getByRole('button', { name: 'Members' });
+    expect(card.props.testID).toBe('card-members');
+    expect(card.props.accessibilityHint).toBe('Opens the list of people in this home');
+    expect(screen.getByText('Manage people and registration')).toBeOnTheScreen();
+    await fireEvent.press(card);
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('is at least 44 dp tall', async () => {
+    await render(<NavCard title="Account" caption="x" onPress={() => undefined} />);
+    expect(screen.getByRole('button', { name: 'Account' })).toHaveStyle({ minHeight: 64 });
+  });
+});
+
+describe('BottomSheet', () => {
+  it('shows the title and children when visible and nothing when hidden', async () => {
+    const { rerender } = await render(
+      <BottomSheet visible title="Delete your account?" onClose={() => undefined}>
+        <Text>Body</Text>
+      </BottomSheet>,
+    );
+    expect(screen.getByText('Delete your account?')).toBeOnTheScreen();
+    expect(screen.getByText('Body')).toBeOnTheScreen();
+    await rerender(
+      <BottomSheet visible={false} title="Delete your account?" onClose={() => undefined}>
+        <Text>Body</Text>
+      </BottomSheet>,
+    );
+    expect(screen.queryByText('Body')).toBeNull();
+  });
+
+  it('closes on the backdrop and on Back', async () => {
+    const onClose = jest.fn();
+    await render(
+      <BottomSheet visible title="T" onClose={onClose}>
+        <Text>Body</Text>
+      </BottomSheet>,
+    );
+    await fireEvent.press(screen.getByTestId('sheet-backdrop', { includeHiddenElements: true }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    // Android Back reaches the Modal as onRequestClose.
+    await act(async () => screen.root?.props.onRequestClose());
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not close while busy', async () => {
+    const onClose = jest.fn();
+    await render(
+      <BottomSheet visible busy title="T" onClose={onClose}>
+        <Text>Body</Text>
+      </BottomSheet>,
+    );
+    await act(async () => screen.root?.props.onRequestClose());
+    await fireEvent.press(screen.getByTestId('sheet-backdrop', { includeHiddenElements: true }));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('is modal for accessibility', async () => {
+    await render(
+      <BottomSheet visible title="T" onClose={() => undefined}>
+        <Text>Body</Text>
+      </BottomSheet>,
+    );
+    expect(screen.getByText('T').parent?.parent?.parent?.props.accessibilityViewIsModal).toBe(true);
   });
 });

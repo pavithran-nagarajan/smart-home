@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
@@ -196,6 +196,37 @@ async def test_registration_disabled(db: AsyncSession) -> None:
     assert await count(db, User) == 0
 
 
+async def test_registration_refused_when_stored_switch_is_off(db: AsyncSession) -> None:
+    await db.execute(update(ServerSettings).values(registration_open=False))
+    await db.commit()
+    with pytest.raises(AppError) as exc:
+        await register(db, make_in(), Settings(), NOW)
+    assert (exc.value.code, exc.value.status) == ("registration_disabled", 403)
+    assert exc.value.message == "Registration is closed on this server."
+    assert await count(db, User) == 0
+
+
+async def test_registration_refused_before_email_lookup_when_switch_off(db: AsyncSession) -> None:
+    await register(db, make_in(), Settings(), NOW)
+    await db.execute(update(ServerSettings).values(registration_open=False))
+    await db.commit()
+    with pytest.raises(AppError) as exc:
+        await register(db, make_in(), Settings(), NOW)  # same email: still 403, never 409
+    assert exc.value.code == "registration_disabled"
+
+
+async def test_registration_allowed_when_env_and_switch_are_on(db: AsyncSession) -> None:
+    await db.execute(update(ServerSettings).values(registration_open=True))
+    result = await register(db, make_in(), Settings(registration_enabled=True), NOW)
+    assert result.role == "owner"
+
+
+async def test_registration_bumps_members_version(db: AsyncSession) -> None:
+    await register(db, make_in(), Settings(), NOW)
+    version = (await db.execute(select(ServerSettings.members_version))).scalar_one()
+    assert version == 1
+
+
 async def test_second_user_is_member_and_name_kept(db: AsyncSession) -> None:
     first = await register(db, make_in(), Settings(), NOW)
     second = await register(
@@ -227,25 +258,3 @@ async def test_concurrent_first_registrations_one_owner(db_engine: AsyncEngine) 
 
     roles = await asyncio.gather(*(attempt(i) for i in range(4)))
     assert sorted(roles) == ["member", "member", "member", "owner"]
-
-
-async def test_owner_index_conflict_retries_as_member(db: AsyncSession) -> None:
-    """Simulate losing the race: the owner check passes but the owner row appears first."""
-    from unittest.mock import patch
-
-    first = await register(db, make_in(), Settings(), NOW)
-    assert first.role == "owner"
-    real_execute = db.execute
-    calls = {"n": 0}
-
-    async def fake_execute(stmt: object, *a: object, **k: object) -> object:
-        res = await real_execute(stmt, *a, **k)  # type: ignore[arg-type]
-        if "home_members" in str(stmt) and "role" in str(stmt) and calls["n"] == 0:
-            calls["n"] += 1
-            return type("R", (), {"first": lambda self: None})()
-        return res
-
-    with patch.object(db, "execute", fake_execute):
-        second = await register(db, make_in(name="Ravi", email="ravi@example.com"), Settings(), NOW)
-    assert calls["n"] == 1
-    assert second.role == "member"

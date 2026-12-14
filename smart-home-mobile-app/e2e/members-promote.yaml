@@ -1,0 +1,54 @@
+# User management: an owner makes a member an owner, and the change shows on the member's app.
+# Needs the members test API on port 8003 (see the README). Never clears app data.
+appId: com.smarthome.app
+env:
+  ADDRESS: 'localhost:8003'
+  PASSWORD: E2e-password-123
+---
+- runFlow: subflows/launch-clean.yaml
+- runFlow:
+    file: subflows/use-server.yaml
+    env:
+      ADDRESS: ${ADDRESS}
+- runScript:
+    file: scripts/members-api.js
+    env:
+      MODE: seed
+      COUNT: '1'
+      PASSWORD: ${PASSWORD}
+- runFlow:
+    file: subflows/sign-in.yaml
+    env:
+      EMAIL: ${output.ownerEmail}
+      PASSWORD: ${PASSWORD}
+- tapOn:
+    id: 'card-members'
+- extendedWaitUntil:
+    visible: 'People in this home.*'
+    timeout: 30000
+# Your own row is marked You and Owner; the new person is a Member. Each name row is one
+# accessible element ("<name>, <role>[, you]"), so the badges are checked through its label.
+- assertVisible: 'E2E Owner, Owner, you'
+- assertVisible: '${output.m1Name}, Member'
+- tapOn:
+    id: 'button-make-owner-${output.m1Id}'
+- assertVisible: 'Make ${output.m1Name} an owner\?'
+- tapOn: '(?i)yes, make owner'
+- extendedWaitUntil:
+    visible: '${output.m1Name}, Owner'
+    timeout: 20000
+# The promoted person sees the Members card on their own phone.
+- pressKey: Back
+- extendedWaitUntil:
+    visible: 'Welcome, .*'
+    timeout: 20000
+- runFlow: subflows/logout.yaml
+- runFlow:
+    file: subflows/sign-in.yaml
+    env:
+      EMAIL: ${output.m1Email}
+      PASSWORD: ${PASSWORD}
+- extendedWaitUntil:
+    visible:
+      id: 'card-members'
+    timeout: 20000

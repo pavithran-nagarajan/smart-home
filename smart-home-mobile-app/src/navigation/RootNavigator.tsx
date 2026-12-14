@@ -1,7 +1,9 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
+import AccountScreen from '../screens/AccountScreen';
 import DashboardScreen from '../screens/DashboardScreen';
 import LoginScreen from '../screens/LoginScreen';
+import MembersScreen from '../screens/MembersScreen';
 import RegisterScreen from '../screens/RegisterScreen';
 import { ChangeServerScreen, ServerSetupScreen, SwitchServerScreen } from '../screens/ServerScreen';
 import SplashScreen from '../screens/SplashScreen';
@@ -66,6 +68,8 @@ export default function RootNavigator() {
         component={SwitchServerScreen}
         options={{ title: 'Switch server' }}
       />
+      <AppStack.Screen name="Members" component={MembersScreen} options={{ title: 'Members' }} />
+      <AppStack.Screen name="Account" component={AccountScreen} options={{ title: 'Account' }} />
     </AppStack.Navigator>
   );
 }

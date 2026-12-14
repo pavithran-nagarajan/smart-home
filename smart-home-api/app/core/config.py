@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     session_touch_interval_minutes: int = 60
     auth_rate_limit_per_minute: int = 20
     login_fails_per_email: int = 5
+    member_actions_per_minute: int = 30
     trust_proxy_headers: bool = False
     log_level: str = "INFO"
 

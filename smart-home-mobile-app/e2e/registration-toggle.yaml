@@ -1,0 +1,71 @@
+# User management: the owner turns registration off (Create an account says it is closed) and
+# back on (the form shows). The seed turns it on again, so a failed run does not hurt later flows.
+# Needs the members test API on port 8003. Never clears app data.
+appId: com.smarthome.app
+env:
+  ADDRESS: 'localhost:8003'
+  PASSWORD: E2e-password-123
+---
+- runFlow: subflows/launch-clean.yaml
+- runFlow:
+    file: subflows/use-server.yaml
+    env:
+      ADDRESS: ${ADDRESS}
+- runScript:
+    file: scripts/members-api.js
+    env:
+      MODE: seed
+      COUNT: '0'
+      PASSWORD: ${PASSWORD}
+- runFlow:
+    file: subflows/sign-in.yaml
+    env:
+      EMAIL: ${output.ownerEmail}
+      PASSWORD: ${PASSWORD}
+- tapOn:
+    id: 'card-members'
+- extendedWaitUntil:
+    visible: 'On\. Anyone who can reach this server.*'
+    timeout: 30000
+- tapOn:
+    id: 'switch-registration'
+- extendedWaitUntil:
+    visible: 'Off\. Nobody can create a new account.*'
+    timeout: 20000
+# Off: Create an account says it is closed.
+- pressKey: Back
+- extendedWaitUntil:
+    visible: 'Welcome, .*'
+    timeout: 20000
+- runFlow: subflows/logout.yaml
+- tapOn: 'Create an account'
+- extendedWaitUntil:
+    visible: 'Registration is closed on this server'
+    timeout: 20000
+- tapOn: 'Back to sign in'
+- assertVisible: 'Welcome back'
+# Back on: the form shows again.
+- runFlow:
+    file: subflows/sign-in.yaml
+    env:
+      EMAIL: ${output.ownerEmail}
+      PASSWORD: ${PASSWORD}
+- tapOn:
+    id: 'card-members'
+- extendedWaitUntil:
+    visible: 'Off\. Nobody can create a new account.*'
+    timeout: 30000
+- tapOn:
+    id: 'switch-registration'
+- extendedWaitUntil:
+    visible: 'On\. Anyone who can reach this server.*'
+    timeout: 20000
+- pressKey: Back
+- extendedWaitUntil:
+    visible: 'Welcome, .*'
+    timeout: 20000
+- runFlow: subflows/logout.yaml
+- tapOn: 'Create an account'
+- extendedWaitUntil:
+    visible: 'Create your account'
+    timeout: 20000

@@ -40,15 +40,33 @@ const fetchMock = jest.fn();
 
 /** Like the real navigator: the Dashboard is unmounted as soon as the user is signed out. */
 const navigate = jest.fn();
+type Listener = () => void;
+const listeners: Record<string, Listener[]> = {};
+const addListener = jest.fn((event: string, callback: Listener) => {
+  (listeners[event] ??= []).push(callback);
+  return () => {
+    listeners[event] = (listeners[event] ?? []).filter((l) => l !== callback);
+  };
+});
+/** Fire a navigation event ('focus' or 'blur') the way the real navigator would. */
+function emit(event: 'focus' | 'blur') {
+  return act(async () => {
+    (listeners[event] ?? []).forEach((l) => l());
+  });
+}
 function Harness() {
   const status = useAuthStore((state) => state.status);
-  const props = { navigation: { navigate } } as unknown as ComponentProps<typeof DashboardScreen>;
+  const props = { navigation: { navigate, addListener } } as unknown as ComponentProps<
+    typeof DashboardScreen
+  >;
   return status === 'signedIn' ? <DashboardScreen {...props} /> : null;
 }
 let alertSpy: jest.SpyInstance;
 
 beforeEach(() => {
   navigate.mockReset();
+  addListener.mockClear();
+  for (const key of Object.keys(listeners)) delete listeners[key];
   fetchMock.mockReset();
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   queryClient.clear();
@@ -239,5 +257,98 @@ describe('DashboardScreen', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Logout' }));
     await pressAlertButton('Log out');
     await waitFor(() => expect(useAuthStore.getState().status).toBe('signedOut'));
+  });
+});
+
+const MEMBER_ME: MeOut = { ...ME, home: { ...ME.home, role: 'member' } };
+
+describe('DashboardScreen "Your home" cards', () => {
+  it('shows Members and Account cards to an owner', async () => {
+    queryClient.setQueryData(ME_QUERY_KEY, ME);
+    await renderWithProviders(<Harness />);
+    expect(screen.getByText('Your home')).toBeOnTheScreen();
+    const members = screen.getByTestId('card-members');
+    expect(members).toBeOnTheScreen();
+    expect(members.props.accessibilityLabel).toBe('Members');
+    expect(members.props.accessibilityHint).toBe('Opens the list of people in this home');
+    expect(screen.getByText('Manage people and registration')).toBeOnTheScreen();
+    expect(screen.getByTestId('card-account').props.accessibilityLabel).toBe('Account');
+    expect(screen.getByText('Your details and account')).toBeOnTheScreen();
+  });
+
+  it('shows only the Account card to a member', async () => {
+    queryClient.setQueryData(ME_QUERY_KEY, MEMBER_ME);
+    await renderWithProviders(<Harness />);
+    expect(screen.queryByTestId('card-members')).toBeNull();
+    expect(screen.getByTestId('card-account')).toBeOnTheScreen();
+  });
+
+  it('shows neither card while /me is loading', async () => {
+    fetchMock.mockReturnValue(new Promise(() => undefined));
+    await renderWithProviders(<Harness />);
+    expect(screen.queryByTestId('card-members')).toBeNull();
+    expect(screen.queryByTestId('card-account')).toBeNull();
+    expect(screen.queryByText('Your home')).toBeNull();
+  });
+
+  it('shows only the Account card when /me failed and there is no data', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Network request failed'));
+    await renderWithProviders(<Harness />);
+    expect(await screen.findByTestId('card-account')).toBeOnTheScreen();
+    expect(screen.queryByTestId('card-members')).toBeNull();
+  });
+
+  it('opens Members and Account', async () => {
+    queryClient.setQueryData(ME_QUERY_KEY, ME);
+    await renderWithProviders(<Harness />);
+    await fireEvent.press(screen.getByTestId('card-members'));
+    expect(navigate).toHaveBeenCalledWith('Members');
+    await fireEvent.press(screen.getByTestId('card-account'));
+    expect(navigate).toHaveBeenCalledWith('Account');
+  });
+
+  it('a role change in /me shows or hides the Members card', async () => {
+    queryClient.setQueryData(ME_QUERY_KEY, MEMBER_ME);
+    await renderWithProviders(<Harness />);
+    expect(screen.queryByTestId('card-members')).toBeNull();
+    await act(async () => queryClient.setQueryData(ME_QUERY_KEY, ME));
+    expect(await screen.findByTestId('card-members')).toBeOnTheScreen();
+    await act(async () => queryClient.setQueryData(ME_QUERY_KEY, MEMBER_ME));
+    await waitFor(() => expect(screen.queryByTestId('card-members')).toBeNull());
+  });
+});
+
+describe('DashboardScreen refresh', () => {
+  it('pull-to-refresh refetches /me', async () => {
+    queryClient.setQueryData(ME_QUERY_KEY, ME);
+    fetchMock.mockResolvedValue(apiResponse(200, MEMBER_ME));
+    await renderWithProviders(<Harness />);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await act(async () => {
+      screen.getByTestId('dashboard-scroll').props.refreshControl.props.onRefresh();
+    });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByTestId('card-members')).toBeNull());
+  });
+
+  it('refetches /me when the screen regains focus, but not on the first focus', async () => {
+    queryClient.setQueryData(ME_QUERY_KEY, ME);
+    fetchMock.mockResolvedValue(apiResponse(200, ME));
+    await renderWithProviders(<Harness />);
+    await emit('focus'); // the initial focus
+    expect(fetchMock).not.toHaveBeenCalled();
+    await emit('blur'); // user opened Members
+    await emit('focus'); // and came back
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await emit('focus'); // a second focus with no blur in between
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops listening when unmounted', async () => {
+    queryClient.setQueryData(ME_QUERY_KEY, ME);
+    const { unmount } = await renderWithProviders(<Harness />);
+    await unmount();
+    expect(listeners.focus ?? []).toHaveLength(0);
+    expect(listeners.blur ?? []).toHaveLength(0);
   });
 });

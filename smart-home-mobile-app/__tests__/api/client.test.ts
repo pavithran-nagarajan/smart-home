@@ -280,6 +280,48 @@ describe('typed endpoints', () => {
   });
 });
 
+describe('request methods for user management', () => {
+  it.each(['PATCH', 'PUT', 'DELETE'] as const)('sends %s with its body', async (method) => {
+    token = 'tok';
+    fetchMock.mockResolvedValue(jsonResponse(200, { ok: true }));
+    await request('/x', { method, body: { a: 1 } });
+    const { init, headers } = lastCall();
+    expect(init.method).toBe(method);
+    expect(init.body).toBe('{"a":1}');
+    expect(headers['Content-Type']).toBe('application/json');
+    expect(headers.Authorization).toBe('Bearer tok');
+  });
+
+  it('DELETE without a body sends no Content-Type and resolves undefined on 204', async () => {
+    token = 'tok';
+    fetchMock.mockResolvedValue(jsonResponse(204));
+    await expect(request('/x', { method: 'DELETE' })).resolves.toBeUndefined();
+    expect(lastCall().headers['Content-Type']).toBeUndefined();
+  });
+
+  it.each([
+    [403, 'cannot_delete_owner'],
+    [404, 'member_not_found'],
+    [409, 'last_owner'],
+  ])('a %s never signs the user out', async (status, code) => {
+    token = 'tok';
+    fetchMock.mockResolvedValue(jsonResponse(status, { error: { code, message: 'Refused.' } }));
+    await expect(request('/x', { method: 'DELETE' })).rejects.toMatchObject({ status, code });
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('a 401 on a PATCH that carried the token signs out', async () => {
+    token = 'tok';
+    fetchMock.mockResolvedValue(
+      jsonResponse(401, { error: { code: 'not_authenticated', message: 'Please sign in again.' } }),
+    );
+    await expect(request('/x', { method: 'PATCH', body: {} })).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('shouldRetry', () => {
   it('retries network errors twice', () => {
     expect(shouldRetry(0, new NetworkError())).toBe(true);

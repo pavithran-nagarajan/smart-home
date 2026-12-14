@@ -5,7 +5,7 @@ import { queryClient } from '../../src/api/queryClient';
 import type { AuthOut } from '../../src/api/types';
 import RegisterScreen from '../../src/screens/RegisterScreen';
 import { useAuthStore } from '../../src/store/authStore';
-import { apiResponse, renderWithProviders, seedActiveServer } from '../testUtils';
+import { apiResponse, installFetch, renderWithProviders, seedActiveServer } from '../testUtils';
 
 // Extra phone cases found while testing T21-T24 (tester): gaps the developer's tests do not cover.
 
@@ -52,7 +52,7 @@ function sentBody() {
 
 beforeEach(() => {
   fetchMock.mockReset();
-  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  installFetch(fetchMock);
   queryClient.clear();
   useAuthStore.setState({ status: 'signedOut', token: null, tokenServerId: null });
   seedActiveServer();

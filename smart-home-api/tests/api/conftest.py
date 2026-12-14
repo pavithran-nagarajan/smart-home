@@ -5,16 +5,16 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.config import Settings, get_settings
-from app.core.rate_limit import auth_limiter
+from app.core.rate_limit import reset_rate_limiters
 from app.db.session import get_db
 from app.main import create_app
 
 
 @pytest.fixture(autouse=True)
 def _reset_rate_limiter() -> Iterator[None]:
-    auth_limiter.reset()
+    reset_rate_limiters()
     yield
-    auth_limiter.reset()
+    reset_rate_limiters()
 
 
 @pytest.fixture

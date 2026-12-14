@@ -1,7 +1,7 @@
 # 0005 One server is one home: remove the homes table
 
 Date: 2026-12-13
-Status: Accepted (confirmed by user 2026-12-13)
+Status: Accepted (confirmed by user 2026-12-13). Partly superseded on 2026-12-14 by [0007 Several owners per home, and the "at least one owner" rule](0007-multiple-owners-and-last-owner-rule.md): the "at most one owner" partial unique index `ux_home_members_single_owner` and the savepoint-and-retry-as-member registration logic are replaced by any number of owners, a household lock row and the last-owner rule. Everything else below still applies.
 Requirement: [001 Registration, login and dashboard](../requirements/001-user-registration.md) (product-model change of 2026-12-13)
 Supersedes in part: [0003 Home membership model and registration policy](0003-home-membership-and-registration-policy.md). The `homes` table, the `(home_id, user_id)` membership key, `get_home_membership(home_id)` and the "one home per registration" rule are replaced. The registration flag, rate limits and the default home-name rule are kept.
 

@@ -6,6 +6,8 @@ from typing import Literal
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from app.core.config import Settings
+from app.core.errors import AppError
 from app.models import ServerSettings
 from app.schemas.home import HomeOut
 
@@ -31,6 +33,36 @@ async def claim_home_name(db: AsyncSession, name: str, now: datetime) -> None:
         .where(ServerSettings.id == 1, ServerSettings.home_name.is_(None))
         .values(home_name=name, updated_at=now)
     )
+
+
+def registration_state(settings: Settings, row: ServerSettings) -> tuple[bool, bool]:
+    """Return (open, locked) for registration (ADR 0008).
+
+    Locked means REGISTRATION_ENABLED=false; then registration is closed whatever the switch says.
+    """
+    locked = not settings.registration_enabled
+    return (not locked and row.registration_open, locked)
+
+
+REGISTRATION_LOCKED_MESSAGE = (
+    "Registration is locked off by the server setting REGISTRATION_ENABLED=false. "
+    "Change it on the server to use this switch."
+)
+
+
+async def set_registration_open(
+    db: AsyncSession, settings: Settings, value: bool, now: datetime
+) -> tuple[bool, bool]:
+    """Store the switch and return (open, locked). Raises 409 when the environment locks it."""
+    if not settings.registration_enabled:
+        raise AppError("registration_locked", REGISTRATION_LOCKED_MESSAGE, 409)
+    await db.execute(
+        update(ServerSettings)
+        .where(ServerSettings.id == 1)
+        .values(registration_open=value, updated_at=now)
+    )
+    await db.commit()
+    return registration_state(settings, await get_server_settings(db))
 
 
 def to_role(value: str) -> Literal["owner", "member"]:

@@ -52,7 +52,7 @@ async def test_register_disabled_403(api: httpx.AsyncClient, app_settings: Setti
     assert r.status_code == 403
     assert r.json()["error"] == {
         "code": "registration_disabled",
-        "message": "Registration is turned off on this home server.",
+        "message": "Registration is closed on this server.",
     }
 
 

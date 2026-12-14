@@ -1,0 +1,64 @@
+# User management: a member deletes their own account with their password. A wrong password is
+# refused under the field; the right one lands on Login, and the account can no longer sign in.
+# Needs the members test API on port 8003. Never clears app data.
+appId: com.smarthome.app
+env:
+  ADDRESS: 'localhost:8003'
+  PASSWORD: E2e-password-123
+---
+- runFlow: subflows/launch-clean.yaml
+- runFlow:
+    file: subflows/use-server.yaml
+    env:
+      ADDRESS: ${ADDRESS}
+- runScript:
+    file: scripts/members-api.js
+    env:
+      MODE: seed
+      COUNT: '1'
+      PASSWORD: ${PASSWORD}
+- runFlow:
+    file: subflows/sign-in.yaml
+    env:
+      EMAIL: ${output.m1Email}
+      PASSWORD: ${PASSWORD}
+- tapOn:
+    id: 'card-account'
+- tapOn:
+    id: 'button-delete-my-account'
+- assertVisible: 'Delete your account\?'
+# A wrong password is refused and the sheet stays open.
+- tapOn:
+    id: 'input-password'
+- inputText: 'not-the-password-1'
+- hideKeyboard
+- tapOn:
+    id: 'button-confirm-delete-account'
+- extendedWaitUntil:
+    visible: 'That password is incorrect\.'
+    timeout: 20000
+# The right password deletes the account and lands on Login.
+- tapOn:
+    id: 'input-password'
+- eraseText: 40
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: 'button-confirm-delete-account'
+- extendedWaitUntil:
+    visible: 'Your account has been deleted\.'
+    timeout: 30000
+- assertVisible: 'Welcome back'
+# The account can no longer sign in.
+- tapOn:
+    id: 'input-email'
+- inputText: ${output.m1Email}
+- tapOn:
+    id: 'input-password'
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: 'button-sign-in'
+- extendedWaitUntil:
+    visible: 'Email or password is incorrect'
+    timeout: 20000

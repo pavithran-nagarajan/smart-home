@@ -6,11 +6,18 @@ import { ME_QUERY_KEY } from '../api/me';
 import { queryClient } from '../api/queryClient';
 import type { AuthOut, MeOut } from '../api/types';
 import { clearSession, getSession, setSession } from '../auth/tokenStorage';
+import { SIGNED_OUT_NOTICE } from '../members/messages';
 import { E11, E9 } from '../server/messages';
 import { ServerLimitError } from '../server/serverStorage';
 import { useServerStore, type ServerTarget } from './serverStore';
 
 export type AuthStatus = 'booting' | 'signedOut' | 'signedIn';
+
+/** A message for the Login page. `info` is calm (signed out, account deleted); `error` is red. */
+export interface AuthNotice {
+  message: string;
+  tone: 'error' | 'info';
+}
 
 export interface AuthState {
   status: AuthStatus;
@@ -18,7 +25,7 @@ export interface AuthState {
   /** The server_id the token was issued by. */
   tokenServerId: string | null;
   /** A message for the Login page (E9 after a failed switch); cleared when the user submits. */
-  notice: string | null;
+  notice: AuthNotice | null;
   /**
    * Read the saved session. It counts only if it was issued by the active server; a token for
    * any other server, or a failed read, means signed out.
@@ -30,8 +37,11 @@ export interface AuthState {
    * dropped and the user stays signed out.
    */
   signIn: (auth: AuthOut, serverId: string | null) => Promise<void>;
-  /** Clear the keychain and the query cache, then mark signed out. */
-  signOut: () => Promise<void>;
+  /**
+   * Clear the keychain and the query cache, then mark signed out. `notice` is shown on the Login
+   * page (for example after a 401 or after the account was deleted). A plain Logout passes none.
+   */
+  signOut: (notice?: AuthNotice) => Promise<void>;
   /**
    * Make `target` the active server (design 8.3). The order matters: the old session is revoked
    * (best effort, 5 s) with the old token on the old server, then forgotten locally, and only
@@ -79,9 +89,9 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     set({ status: 'signedIn', token: auth.access_token, tokenServerId: serverId });
   },
 
-  signOut: async () => {
+  signOut: async (notice) => {
     // Update state first so the UI switches stacks immediately and the old token is not reused.
-    set({ status: 'signedOut', token: null, tokenServerId: null });
+    set({ status: 'signedOut', token: null, tokenServerId: null, notice: notice ?? null });
     queryClient.clear();
     await clearSession();
   },
@@ -105,7 +115,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       await useServerStore.getState().saveAndActivate(target);
     } catch (error) {
       // Signed out on the old server: its Login page shows the error (design 8.3).
-      set({ notice: error instanceof ServerLimitError ? E11 : E9 });
+      set({ notice: { message: error instanceof ServerLimitError ? E11 : E9, tone: 'error' } });
       throw error;
     }
     return 'switched';
@@ -132,7 +142,7 @@ setClientHooks({
       tokenServerId === session.serverId &&
       active === session.serverId
     ) {
-      void useAuthStore.getState().signOut();
+      void useAuthStore.getState().signOut({ message: SIGNED_OUT_NOTICE, tone: 'info' });
     }
   },
 });

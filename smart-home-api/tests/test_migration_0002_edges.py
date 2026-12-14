@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import sqlalchemy as sa
 from alembic import command
 from sqlalchemy import Index, text
 from sqlalchemy.dialects import postgresql
@@ -201,7 +202,17 @@ def test_upgrade_twice_is_noop_and_stamp_is_head(db_path: Path) -> None:
     sid = _q(db_path, "SELECT server_id FROM server_settings")
     command.upgrade(cfg, "head")
     assert _q(db_path, "SELECT server_id FROM server_settings") == sid
-    assert _q(db_path, "SELECT version_num FROM alembic_version") == [("0002_server_is_home",)]
+    assert _q(db_path, "SELECT version_num FROM alembic_version") == [("0003_multiple_owners",)]
+
+
+def test_index_exists_at_revision_0002_only(db_path: Path) -> None:
+    cfg = alembic_config()
+    command.upgrade(cfg, "0002_server_is_home")
+    assert _q(db_path, "SELECT name FROM sqlite_master WHERE name='ux_home_members_single_owner'")
+    command.upgrade(cfg, "head")
+    assert not _q(
+        db_path, "SELECT name FROM sqlite_master WHERE name='ux_home_members_single_owner'"
+    )
 
 
 def test_migration_source_uses_portable_constructs_only() -> None:
@@ -215,8 +226,15 @@ def test_migration_source_uses_portable_constructs_only() -> None:
 
 def test_partial_owner_index_and_tables_compile_for_postgresql() -> None:
     pg = postgresql.dialect()
-    (idx,) = [i for i in HomeMember.__table__.indexes if i.name == "ux_home_members_single_owner"]  # type: ignore[attr-defined]
-    assert isinstance(idx, Index)
+    # The index exists at revision 0002 only (dropped by 0003), so build it as 0002 did.
+    table = sa.Table("home_members_0002", sa.MetaData(), sa.Column("role", sa.String(20)))
+    idx = Index(
+        "ux_home_members_single_owner",
+        table.c.role,
+        unique=True,
+        sqlite_where=sa.text("role = 'owner'"),
+        postgresql_where=sa.text("role = 'owner'"),
+    )
     ddl = str(CreateIndex(idx).compile(dialect=pg))
     assert "CREATE UNIQUE INDEX ux_home_members_single_owner" in ddl
     assert "WHERE role = 'owner'" in ddl

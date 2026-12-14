@@ -1,0 +1,16 @@
+# From the Login screen: sign in with EMAIL and PASSWORD and wait for the Dashboard.
+# Needs env EMAIL and PASSWORD.
+appId: com.smarthome.app
+---
+- tapOn:
+    id: 'input-email'
+- inputText: ${EMAIL}
+- tapOn:
+    id: 'input-password'
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: 'button-sign-in'
+- extendedWaitUntil:
+    visible: 'Welcome, .*'
+    timeout: 30000

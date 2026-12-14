@@ -7,7 +7,8 @@ from app.core.errors import AppError
 from app.core.rate_limit import AuthRateLimiter, client_ip, get_rate_limiter
 from app.models import Session
 from app.schemas.auth import AuthOut, LoginIn, RegisterIn
-from app.services import auth_service
+from app.schemas.registration import RegistrationStatusOut
+from app.services import auth_service, server_service
 
 LimiterDep = Annotated[AuthRateLimiter, Depends(get_rate_limiter)]
 
@@ -20,6 +21,17 @@ async def limit_auth_requests(request: Request, settings: SettingsDep, limiter: 
 router = APIRouter(prefix="/auth", tags=["auth"], dependencies=[Depends(limit_auth_requests)])
 
 UserAgentHeader = Annotated[str | None, Header()]
+
+
+@router.get("/registration", response_model=RegistrationStatusOut)
+async def registration_status(
+    db: DbDep, settings: SettingsDep, response: Response
+) -> RegistrationStatusOut:
+    """Public: is registration open right now? Returns one bit and nothing else (ADR 0008)."""
+    response.headers["Cache-Control"] = "no-store"
+    row = await server_service.get_server_settings(db)
+    is_open, _locked = server_service.registration_state(settings, row)
+    return RegistrationStatusOut(open=is_open)
 
 
 @router.post("/register", response_model=AuthOut, status_code=status.HTTP_201_CREATED)

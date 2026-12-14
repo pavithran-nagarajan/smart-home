@@ -1,11 +1,12 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { Text } from 'react-native';
 
 import { queryClient } from '../../src/api/queryClient';
 import type { AuthOut } from '../../src/api/types';
 import RegisterScreen from '../../src/screens/RegisterScreen';
 import { useAuthStore } from '../../src/store/authStore';
-import { apiResponse, renderWithProviders, seedActiveServer } from '../testUtils';
+import { apiResponse, installFetch, renderWithProviders, seedActiveServer } from '../testUtils';
 
 const AUTH: AuthOut = {
   access_token: 'tok-new',
@@ -20,6 +21,10 @@ const Stack = createNativeStackNavigator();
 
 function LoginStub() {
   return null;
+}
+
+function LoginMarker() {
+  return <Text>LOGIN MARKER</Text>;
 }
 
 async function renderRegister() {
@@ -60,7 +65,7 @@ function errorBody(code: string, message: string, fields?: Record<string, string
 
 beforeEach(() => {
   fetchMock.mockReset();
-  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  installFetch(fetchMock);
   queryClient.clear();
   useAuthStore.setState({ status: 'signedOut', token: null, tokenServerId: null });
   seedActiveServer();
@@ -243,19 +248,28 @@ describe('RegisterScreen', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Bad body.');
   });
 
-  it('shows a banner when registration is disabled (403)', async () => {
+  it('switches to the closed panel when registration is disabled (403), discarding the form', async () => {
     fetchMock.mockResolvedValue(
       apiResponse(
         403,
-        errorBody('registration_disabled', 'Registration is turned off on this home server.'),
+        errorBody('registration_disabled', 'Registration is closed on this server.'),
       ),
     );
     await renderRegister();
     await fill();
     await submit();
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Registration is turned off on this home server.',
-    );
+    expect(await screen.findByText('Registration is closed on this server')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create account' })).toBeNull();
+  });
+
+  it('a 403 with another code still shows its message in a banner', async () => {
+    fetchMock.mockResolvedValue(apiResponse(403, errorBody('forbidden', 'Not allowed.')));
+    await renderRegister();
+    await fill();
+    await submit();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not allowed.');
+    expect(screen.getByLabelText('Name')).toBeOnTheScreen();
   });
 
   it('shows the network message when the server is unreachable', async () => {
@@ -294,5 +308,105 @@ describe('RegisterScreen', () => {
     expect(screen.getByLabelText('Name').props.editable).toBe(false);
     resolve(apiResponse(201, AUTH));
     await waitFor(() => expect(useAuthStore.getState().status).toBe('signedIn'));
+  });
+});
+
+describe('RegisterScreen closed state', () => {
+  const CLOSED_TEXT =
+    'Ask an owner of this home to turn on registration in the app, then try again.';
+
+  it('shows the closed panel instead of the form when the status says closed', async () => {
+    installFetch(fetchMock, () => apiResponse(200, { open: false }));
+    await renderRegister();
+    expect(await screen.findByText('Registration is closed on this server')).toBeOnTheScreen();
+    expect(screen.getByText(CLOSED_TEXT)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Back to sign in' })).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Email')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled(); // no registration attempt was made
+  });
+
+  it('shows the form when the status says open', async () => {
+    await renderRegister();
+    expect(screen.getByText('Create your account')).toBeOnTheScreen();
+    await waitFor(() =>
+      expect(screen.queryByText('Registration is closed on this server')).toBeNull(),
+    );
+  });
+
+  it('shows the form while the status is loading', async () => {
+    installFetch(fetchMock, () => new Promise(() => undefined));
+    await renderRegister();
+    expect(screen.getByLabelText('Name')).toBeOnTheScreen();
+  });
+
+  it.each([
+    ['a network failure', () => Promise.reject(new TypeError('Network request failed'))],
+    ['a 404 from an older server', () => apiResponse(404, errorBody('not_found', 'Not found.'))],
+    ['a 429', () => apiResponse(429, errorBody('rate_limited', 'Too many attempts.'))],
+  ])('shows the form after %s', async (_name, status) => {
+    installFetch(fetchMock, status);
+    await renderRegister();
+    await waitFor(() => expect(globalThis.fetch).toBeDefined());
+    await act(async () => undefined);
+    expect(screen.getByLabelText('Name')).toBeOnTheScreen();
+    expect(screen.queryByText('Registration is closed on this server')).toBeNull();
+  });
+
+  it('asks the public status endpoint without a token', async () => {
+    useAuthStore.setState({ token: 'tok', tokenServerId: '5b0c8f7e-0c1e-4c39-9a51-0f3f2b7d4a10' });
+    const spy = jest.fn(() => Promise.resolve(apiResponse(200, { open: true })));
+    installFetch(fetchMock, spy);
+    await renderRegister();
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+  });
+
+  it('Try again asks again, and shows the form once registration is on', async () => {
+    let open = false;
+    installFetch(fetchMock, () => apiResponse(200, { open }));
+    await renderRegister();
+    await screen.findByText('Registration is closed on this server');
+    open = true;
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Create your account')).toBeOnTheScreen();
+  });
+
+  it('Try again keeps the panel while it is still closed', async () => {
+    const status = jest.fn(() => apiResponse(200, { open: false }));
+    installFetch(fetchMock, status);
+    await renderRegister();
+    await screen.findByText('Registration is closed on this server');
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('Registration is closed on this server')).toBeOnTheScreen();
+  });
+
+  it('Back to sign in goes to Login', async () => {
+    installFetch(fetchMock, () => apiResponse(200, { open: false }));
+    await renderWithProviders(
+      <Stack.Navigator initialRouteName="Register">
+        <Stack.Screen name="Login" component={LoginMarker} />
+        <Stack.Screen name="Register" component={RegisterScreen as never} />
+      </Stack.Navigator>,
+    );
+    await screen.findByText('Registration is closed on this server');
+    await fireEvent.press(screen.getByRole('button', { name: 'Back to sign in' }));
+    expect(await screen.findByText('LOGIN MARKER')).toBeOnTheScreen();
+  });
+
+  it('after a 403 on submit, Try again goes back to the form when the status is open', async () => {
+    fetchMock.mockResolvedValue(
+      apiResponse(
+        403,
+        errorBody('registration_disabled', 'Registration is closed on this server.'),
+      ),
+    );
+    await renderRegister();
+    await fill();
+    await submit();
+    await screen.findByText('Registration is closed on this server');
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Create your account')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Name').props.value).toBe(''); // typed values were discarded
   });
 });

@@ -1,0 +1,11 @@
+import { request } from './client';
+import type { DeleteAccountIn } from './types';
+
+/**
+ * Delete the signed-in user's own account (design 002, 5.6). The session is gone afterwards,
+ * so callers must not call logout; they sign out locally instead.
+ */
+export function deleteMyAccount(password: string): Promise<void> {
+  const body: DeleteAccountIn = { password };
+  return request<void>('/api/v1/me/delete', { method: 'POST', body });
+}

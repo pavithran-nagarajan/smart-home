@@ -60,7 +60,7 @@ async def test_tables_match_design(db_engine: AsyncEngine) -> None:
         ("users", "CASCADE")
     ]
     assert [c["name"] for c in hm["cks"]] == ["ck_home_members_role_valid"]
-    assert [(i["name"], i["unique"]) for i in hm["ix"]] == [("ux_home_members_single_owner", 1)]
+    assert hm["ix"] == []  # ux_home_members_single_owner is gone at head (ADR 0007)
 
     ss = s["server_settings"]
     assert isinstance(ss, dict)
@@ -68,6 +68,17 @@ async def test_tables_match_design(db_engine: AsyncEngine) -> None:
     assert [u["name"] for u in ss["uqs"]] == ["uq_server_settings_server_id"]
     assert [c["name"] for c in ss["cks"]] == ["ck_server_settings_single_row"]
     assert ss["cols"]["home_name"][1] is True
+    assert set(ss["cols"]) == {
+        "id",
+        "server_id",
+        "home_name",
+        "created_at",
+        "updated_at",
+        "registration_open",
+        "members_version",
+    }
+    assert ss["cols"]["registration_open"][1] is False
+    assert ss["cols"]["members_version"] == ("INTEGER", False)
 
     ses = s["sessions"]
     assert isinstance(ses, dict)
@@ -108,7 +119,7 @@ def _hex() -> str:
     return uuid.uuid4().hex
 
 
-async def test_roles_owner_index_and_single_row(db_engine: AsyncEngine) -> None:
+async def test_roles_several_owners_check_and_single_row(db_engine: AsyncEngine) -> None:
     ids = [_hex() for _ in range(3)]
     async with db_engine.begin() as conn:
         for i, uid in enumerate(ids):
@@ -125,10 +136,14 @@ async def test_roles_owner_index_and_single_row(db_engine: AsyncEngine) -> None:
                 text("INSERT INTO home_members VALUES (:u,'member',:n)"), {"u": uid, "n": NOW}
             )
     async with db_engine.begin() as conn:
-        with pytest.raises(IntegrityError):  # a second owner
-            await conn.execute(
-                text("UPDATE home_members SET role='owner' WHERE user_id=:u"), {"u": ids[1]}
-            )
+        # a second owner is allowed now (ADR 0007)
+        await conn.execute(
+            text("UPDATE home_members SET role='owner' WHERE user_id=:u"), {"u": ids[1]}
+        )
+        owners = (
+            await conn.execute(text("SELECT count(*) FROM home_members WHERE role='owner'"))
+        ).scalar_one()
+    assert owners == 2
     async with db_engine.begin() as conn:
         with pytest.raises(IntegrityError):  # role CHECK
             await conn.execute(
@@ -142,7 +157,10 @@ async def test_roles_owner_index_and_single_row(db_engine: AsyncEngine) -> None:
     async with db_engine.begin() as conn:
         with pytest.raises(IntegrityError):  # single row
             await conn.execute(
-                text("INSERT INTO server_settings VALUES (2,:s,NULL,:n,:n)"),
+                text(
+                    "INSERT INTO server_settings (id, server_id, home_name, created_at, updated_at)"
+                    " VALUES (2,:s,NULL,:n,:n)"
+                ),
                 {"s": _hex(), "n": NOW},
             )
     async with db_engine.begin() as conn:
@@ -207,6 +225,9 @@ def test_data_upgrade_and_downgrade(db_path: Path) -> None:
     command.upgrade(cfg, "head")
     assert _rows(db_path, "SELECT server_id, home_name FROM server_settings") == [
         (ids["ha"], "Priya's Home")
+    ]
+    assert _rows(db_path, "SELECT registration_open, members_version FROM server_settings") == [
+        (1, 0)
     ]
     assert _rows(db_path, "SELECT user_id, role, created_at FROM home_members ORDER BY role") == [
         (ids["ub"], "member", TS_B),

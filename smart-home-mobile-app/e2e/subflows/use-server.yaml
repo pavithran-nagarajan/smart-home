@@ -1,0 +1,20 @@
+# From the Login screen: make ADDRESS (for example localhost:8003) the active server through
+# Change server, but only if "Server: http://${ADDRESS}" is not already showing.
+# Does not clear app data and does not touch other saved servers. Needs env ADDRESS.
+appId: com.smarthome.app
+---
+- runFlow:
+    when:
+      notVisible: 'Server: http://${ADDRESS}'
+    commands:
+      - tapOn:
+          id: 'button-change-server'
+      - tapOn:
+          id: 'input-server-address'
+      - inputText: ${ADDRESS}
+      - hideKeyboard
+      - tapOn:
+          id: 'button-register-my-server'
+      - extendedWaitUntil:
+          visible: 'Server: http://${ADDRESS}'
+          timeout: 30000

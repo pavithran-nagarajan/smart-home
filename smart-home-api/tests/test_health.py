@@ -6,7 +6,7 @@ from app.core.config import Settings
 _ENV_VARS = [
     "APP_ENV", "DATABASE_URL", "REGISTRATION_ENABLED", "SESSION_IDLE_DAYS", "SESSION_MAX_DAYS",
     "SESSION_TOUCH_INTERVAL_MINUTES", "AUTH_RATE_LIMIT_PER_MINUTE", "LOGIN_FAILS_PER_EMAIL",
-    "TRUST_PROXY_HEADERS", "LOG_LEVEL",
+    "MEMBER_ACTIONS_PER_MINUTE", "TRUST_PROXY_HEADERS", "LOG_LEVEL",
 ]  # fmt: skip
 
 
@@ -28,6 +28,7 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     assert s.session_touch_interval_minutes == 60
     assert s.auth_rate_limit_per_minute == 20
     assert s.login_fails_per_email == 5
+    assert s.member_actions_per_minute == 30
     assert s.trust_proxy_headers is False
     assert s.log_level == "INFO"
 

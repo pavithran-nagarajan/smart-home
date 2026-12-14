@@ -46,8 +46,49 @@ beforeEach(() => {
   fetchMock.mockReset();
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   queryClient.clear();
-  useAuthStore.setState({ status: 'signedOut', token: null, tokenServerId: null });
+  useAuthStore.setState({ status: 'signedOut', token: null, tokenServerId: null, notice: null });
   seedActiveServer();
+});
+
+describe('LoginScreen notices', () => {
+  it('shows an info notice with the calm tone', async () => {
+    useAuthStore.setState({
+      notice: { message: 'Your account has been deleted.', tone: 'info' },
+    });
+    await renderLogin();
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Your account has been deleted.');
+    expect(alert.props.accessibilityLiveRegion).toBe('polite');
+  });
+
+  it('shows an error notice (E9, E11) with the error tone', async () => {
+    useAuthStore.setState({ notice: { message: 'You can save up to 20 servers.', tone: 'error' } });
+    await renderLogin();
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('You can save up to 20 servers.');
+    expect(alert.props.accessibilityLiveRegion).toBe('assertive');
+  });
+
+  it('clears the notice when the user submits', async () => {
+    useAuthStore.setState({ notice: { message: "You've been signed out.", tone: 'info' } });
+    fetchMock.mockResolvedValue(apiResponse(200, AUTH));
+    await renderLogin();
+    await fill('asha@example.com', 'pw-pw-pw-1');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(useAuthStore.getState().notice).toBeNull());
+  });
+
+  it('a form error replaces the notice', async () => {
+    useAuthStore.setState({ notice: { message: "You've been signed out.", tone: 'info' } });
+    fetchMock.mockResolvedValue(
+      apiResponse(401, { error: { code: 'invalid_credentials', message: 'x' } }),
+    );
+    await renderLogin();
+    await fill('asha@example.com', 'bad');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('Email or password is incorrect')).toBeOnTheScreen();
+    expect(screen.queryByText("You've been signed out.")).toBeNull();
+  });
 });
 
 describe('LoginScreen server line', () => {

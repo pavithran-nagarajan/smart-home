@@ -101,11 +101,38 @@ class AuthRateLimiter:
         self._login_fails.reset()
 
 
+class ActionRateLimiter:
+    """Per signed-in user limit across member, registration and delete-account actions."""
+
+    def __init__(self) -> None:
+        self._actions = SlidingWindow(IP_WINDOW)
+
+    def hit(self, user_id: str, settings: Settings) -> None:
+        now = clock.now()
+        if self._actions.count(user_id, now) >= settings.member_actions_per_minute:
+            raise rate_limited(self._actions.retry_after(user_id, now))
+        self._actions.add(user_id, now)
+
+    def reset(self) -> None:
+        self._actions.reset()
+
+
 auth_limiter = AuthRateLimiter()
+action_limiter = ActionRateLimiter()
 
 
 def get_rate_limiter() -> AuthRateLimiter:
     return auth_limiter
+
+
+def get_action_limiter() -> ActionRateLimiter:
+    return action_limiter
+
+
+def reset_rate_limiters() -> None:
+    """Test hook: clear every in-memory limiter."""
+    auth_limiter.reset()
+    action_limiter.reset()
 
 
 def client_ip(request: Request, settings: Settings) -> str:

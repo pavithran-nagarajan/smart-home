@@ -3,11 +3,12 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useMutation } from '@tanstack/react-query';
 import { type ComponentRef, useRef, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { register } from '../api/auth';
 import { ApiError } from '../api/errors';
 import { commonErrorMessage, GENERIC_MESSAGE } from '../api/errorMessages';
+import { useRegistrationStatus } from '../api/registration';
 import { DEFAULT_PHONE_COUNTRY, getPhoneCountry } from '../auth/phoneCountries';
 import { registerSchema, type RegisterFormValues, toRegisterRequest } from '../auth/validation';
 import CountryCodeSelect from '../components/CountryCodeSelect';
@@ -15,6 +16,12 @@ import ErrorBanner from '../components/ErrorBanner';
 import FormScrollView from '../components/FormScrollView';
 import PrimaryButton from '../components/PrimaryButton';
 import TextField from '../components/TextField';
+import {
+  REGISTER_CLOSED_BACK,
+  REGISTER_CLOSED_RETRY,
+  REGISTER_CLOSED_TEXT,
+  REGISTER_CLOSED_TITLE,
+} from '../members/messages';
 import type { AuthStackParamList } from '../navigation/types';
 import { useAuthStore } from '../store/authStore';
 import { useServerStore } from '../store/serverStore';
@@ -31,7 +38,67 @@ function isFormField(name: string): name is (typeof FORM_FIELDS)[number] {
   return (FORM_FIELDS as readonly string[]).includes(name);
 }
 
-export default function RegisterScreen({ navigation }: Props) {
+/**
+ * Asks the server whether registration is open before showing the form (design 002, 8.9).
+ * While that is unknown, or if the question fails (older server, busy server), the form shows:
+ * the server still decides when the form is sent.
+ */
+export default function RegisterScreen({ navigation, route }: Props) {
+  const status = useRegistrationStatus();
+  const [refusedOnSubmit, setRefusedOnSubmit] = useState(false);
+
+  if (refusedOnSubmit || status.data?.open === false) {
+    return (
+      <RegistrationClosed
+        trying={status.isFetching}
+        onTryAgain={() => {
+          setRefusedOnSubmit(false);
+          void status.refetch();
+        }}
+        onBack={() => navigation.navigate('Login')}
+      />
+    );
+  }
+  return (
+    <RegisterForm
+      navigation={navigation}
+      route={route}
+      onRegistrationClosed={() => setRefusedOnSubmit(true)}
+    />
+  );
+}
+
+function RegistrationClosed({
+  trying,
+  onTryAgain,
+  onBack,
+}: {
+  trying: boolean;
+  onTryAgain: () => void;
+  onBack: () => void;
+}) {
+  return (
+    <ScrollView
+      testID="register-closed"
+      style={styles.closedScreen}
+      contentContainerStyle={styles.closed}
+    >
+      <Text style={styles.title} accessibilityRole="header">
+        {REGISTER_CLOSED_TITLE}
+      </Text>
+      <Text style={styles.closedText}>{REGISTER_CLOSED_TEXT}</Text>
+      <View style={styles.actions}>
+        <PrimaryButton title={REGISTER_CLOSED_RETRY} loading={trying} onPress={onTryAgain} />
+        <PrimaryButton title={REGISTER_CLOSED_BACK} variant="link" onPress={onBack} />
+      </View>
+    </ScrollView>
+  );
+}
+
+function RegisterForm({
+  navigation,
+  onRegistrationClosed,
+}: Props & { onRegistrationClosed: () => void }) {
   const signIn = useAuthStore((state) => state.signIn);
   const [banner, setBanner] = useState<string | null>(null);
   const emailRef = useRef<Input>(null);
@@ -68,6 +135,13 @@ export default function RegisterScreen({ navigation }: Props) {
     onError: (error) => {
       if (error instanceof ApiError && error.status === 409 && error.code === 'email_taken') {
         setError('email', { message: EMAIL_TAKEN_MESSAGE });
+      } else if (
+        error instanceof ApiError &&
+        error.status === 403 &&
+        error.code === 'registration_disabled'
+      ) {
+        // The owner turned registration off while the form was open: show the closed panel.
+        onRegistrationClosed();
       } else if (error instanceof ApiError && error.status === 403) {
         setBanner(error.message);
       } else if (error instanceof ApiError && error.status === 422 && error.fields) {
@@ -253,4 +327,7 @@ const styles = StyleSheet.create({
   content: { padding: 24, flexGrow: 1 },
   title: { fontSize: 28, fontWeight: '700', marginBottom: 24 },
   actions: { gap: 8, marginTop: 8 },
+  closedScreen: { flex: 1, backgroundColor: '#fff' },
+  closed: { padding: 24, flexGrow: 1, justifyContent: 'center' },
+  closedText: { fontSize: 16, color: '#3B4654', lineHeight: 24, marginBottom: 16 },
 });

@@ -1,0 +1,47 @@
+# User management: the only owner cannot delete their account or step down, and is told why.
+# The seed leaves the fixed owner as the only owner. Needs the members test API on port 8003.
+appId: com.smarthome.app
+env:
+  ADDRESS: 'localhost:8003'
+  PASSWORD: E2e-password-123
+---
+- runFlow: subflows/launch-clean.yaml
+- runFlow:
+    file: subflows/use-server.yaml
+    env:
+      ADDRESS: ${ADDRESS}
+- runScript:
+    file: scripts/members-api.js
+    env:
+      MODE: seed
+      COUNT: '0'
+      PASSWORD: ${PASSWORD}
+- runFlow:
+    file: subflows/sign-in.yaml
+    env:
+      EMAIL: ${output.ownerEmail}
+      PASSWORD: ${PASSWORD}
+- tapOn:
+    id: 'card-account'
+- extendedWaitUntil:
+    visible: 'You.re the only owner of this home.*'
+    timeout: 30000
+- assertNotVisible:
+    id: 'button-delete-my-account'
+- assertVisible: 'Go to Members'
+# Members page: no step-down button, and the reason.
+- tapOn:
+    id: 'button-go-to-members'
+- extendedWaitUntil:
+    visible: 'You.re the only owner. A home needs at least one owner.'
+    timeout: 30000
+- assertNotVisible:
+    id: 'button-step-down-${output.ownerId}'
+# Host-side check: the server refuses too.
+- runScript:
+    file: scripts/members-api.js
+    env:
+      MODE: check
+      CHECK: last-owner
+      OWNER_TOKEN: ${output.ownerToken}
+      PASSWORD: ${PASSWORD}

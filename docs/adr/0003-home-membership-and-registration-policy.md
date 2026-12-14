@@ -1,7 +1,7 @@
 # 0003 Home membership model and registration policy
 
 Date: 2026-12-12
-Status: Accepted. Partly superseded on 2026-12-13 by [0005 One server is one home](0005-one-server-is-one-home.md): the `homes` table, the `(home_id, user_id)` key, `get_home_membership(home_id)` and "each registration creates its own home" no longer apply. The registration flag, the rate limits and the default home-name rule still apply. The text below is kept as it was decided.
+Status: Accepted. Partly superseded on 2026-12-13 by [0005 One server is one home](0005-one-server-is-one-home.md): the `homes` table, the `(home_id, user_id)` key, `get_home_membership(home_id)` and "each registration creates its own home" no longer apply. The registration flag, the rate limits and the default home-name rule still apply. Partly superseded again on 2026-12-14 by [0008 Registration switch stored on the server](0008-registration-switch-stored-on-server.md): owners now turn registration on and off in the app (stored in `server_settings.registration_open`), and `REGISTRATION_ENABLED=false` becomes a lock that keeps it closed. The text below is kept as it was decided.
 Requirement: [001 Registration, login and dashboard](../requirements/001-user-registration.md)
 
 ## Context

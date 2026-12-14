@@ -5,6 +5,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.schemas.common import ErrorBody, ErrorResponse
@@ -92,8 +93,19 @@ async def unhandled_error_handler(request: Request, exc: Exception) -> JSONRespo
     return error_response(500, "internal_error", "Something went wrong.")
 
 
+async def operational_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    """SQLite "database is locked" (the write lock wait passed busy_timeout) becomes a 503."""
+    assert isinstance(exc, OperationalError)
+    if "database is locked" in str(exc.orig if exc.orig is not None else exc).lower():
+        logger.warning("Database busy on %s %s", request.method, request.url.path)
+        code, message = _STATUS_CODES[503]
+        return error_response(503, code, message, headers={"Retry-After": "1"})
+    return await unhandled_error_handler(request, exc)
+
+
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AppError, app_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(StarletteHTTPException, http_error_handler)
+    app.add_exception_handler(OperationalError, operational_error_handler)
     app.add_exception_handler(Exception, unhandled_error_handler)

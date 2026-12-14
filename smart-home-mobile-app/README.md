@@ -53,7 +53,14 @@ the same DB. Only fake data is used (example.com emails, fake phone numbers).
 | `server-bad-address.yaml`   | `localhost:9` shows "Can't reach a server...", `localhost:8081` (Metro) shows "This address is not a Smart Home server.", `http://example.com` shows the https message; the server page stays; then the real test API works. |
 | `switch-server.yaml`        | Needs a second test API on port 8002. Switch server, Back keeps the user signed in; register `localhost:8002` and a user there; switch back to the first server and sign in.                                                 |
 
-Shared steps are in `e2e/subflows/` (`launch-clean`, `open-app`, `open-app-raw`, `register-server`, `try-address`, `register`, `fill-register`, `logout`).
+| `members-promote.yaml` | Members test API on 8003. The owner opens Members, sees "You" and the roles, makes a member an owner ("Yes, make owner"); that person signs in and sees the Members card. |
+| `members-delete.yaml` | Members test API on 8003. The owner deletes a member ("Yes, delete"); the row disappears, the member's token gets 401 (host-side check), and signing in as them gives "Email or password is incorrect". |
+| `members-last-owner.yaml` | Members test API on 8003. The only owner sees "You're the only owner of this home..." on Account (no delete button) and the caption on Members (no step-down); the server answers 409 `last_owner` (host-side check). |
+| `registration-toggle.yaml` | Members test API on 8003. The owner turns the Registration switch off; Create an account shows "Registration is closed on this server"; on again, the form shows. |
+| `member-no-members.yaml` | Members test API on 8003. A member sees no Members card, sees Account with "Member" and Delete my account; the server answers 403 to every owner action from them (host-side check). |
+| `account-delete-self.yaml` | Members test API on 8003. A member deletes their account: a wrong password shows "That password is incorrect.", the right one lands on Login with "Your account has been deleted.", and they cannot sign in again. |
+
+Shared steps are in `e2e/subflows/` (`launch-clean`, `open-app`, `open-app-raw`, `register-server`, `try-address`, `register`, `fill-register`, `logout`, `use-server`, `sign-in`).
 `e2e/config.yaml` runs the top-level flows in order.
 
 ### Which server address the app uses
@@ -125,6 +132,41 @@ page shows, and logs out if the app is signed in. Flows 1 to 6 log out instead o
 because some phones refuse to let adb clear it.
 First runs wait for the bundle (up to 2 minutes).
 
+### Members test API (user-management flows)
+
+The six user-management flows need an owner they control, so they run against a **members test
+API on port 8003** whose database is created **fresh before each test session** (PowerShell, from
+`smart-home-api/`; a fourth terminal next to the 8001 and 8002 ones):
+
+```
+Remove-Item $env:TEMP\e2e-members.db* -ErrorAction SilentlyContinue
+$env:DATABASE_URL = "sqlite+aiosqlite:///$env:TEMP/e2e-members.db"
+$env:AUTH_RATE_LIMIT_PER_MINUTE = "1000"
+.venv\Scripts\alembic upgrade head
+.venv\Scripts\uvicorn app.main:app --host 127.0.0.1 --port 8003
+```
+
+Do not set `REGISTRATION_ENABLED=false` there (the flows turn registration off and on from the
+app). Map the port on the device: `adb -s emulator-5554 reverse tcp:8003 tcp:8003`.
+
+Each of these flows:
+
+1. signs out through the UI (`subflows/launch-clean.yaml`),
+2. switches the app to `localhost:8003` (`subflows/use-server.yaml`, only if that server is not
+   already showing),
+3. seeds accounts with `e2e/scripts/members-api.js`, which Maestro runs **on the PC** (`runScript`,
+   host-side `http` calls to `http://localhost:8003`). The seed makes sure the fixed owner
+   `e2e.owner@example.com` exists and is the **only** owner (it registers it on a fresh database;
+   other `e2e.` owners delete themselves and other `e2e.` members are deleted), turns registration
+   on, and creates fresh `e2e.m.<timestamp>.<n>@example.com` members. It puts ids, emails and
+   tokens into `output`. If the fixed owner is not an owner it fails with "Recreate the members
+   test database (see README)": stop the API and run the `Remove-Item` line above.
+
+No flow clears app data, so these flows also run on a physical phone (pass its serial with
+`--device`; `adb -s <serial> reverse tcp:8003 tcp:8003` works the same). The six flows can be
+re-run without recreating the database: the seed tidies up the previous run. Alert buttons are
+matched case-insensitively (`(?i)yes, make owner`) because Android may show them in capitals.
+
 ### Selectors
 
 Flows match visible text and accessibility labels (for example `Create an account`,
@@ -132,5 +174,9 @@ Flows match visible text and accessibility labels (for example `Create an accoun
 (the screen titles use the same words, so text would be ambiguous), `button-register-my-server`,
 `button-switch-server` and `button-change-server`, and the text-field test ids `input-name`,
 `input-email`, `input-phone-optional`, `input-password`, `input-confirm-password` and
-`input-server-address`. The test id is derived from the
+`input-server-address`. The user-management flows also use `card-members`, `card-account`,
+`member-<user id>`, `member-role-<user id>`, `button-make-owner-<user id>`,
+`button-step-down-<user id>`, `button-delete-account-<user id>`, `switch-registration`,
+`button-delete-my-account`, `button-confirm-delete-account`, `button-go-to-members` and
+`input-password`. The test id is derived from the
 field label in `TextField`, and a button's from its title in `PrimaryButton`.

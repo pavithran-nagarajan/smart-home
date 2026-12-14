@@ -30,7 +30,7 @@ beforeEach(() => {
   (Keychain as unknown as { __reset: () => void }).__reset();
   jest.clearAllMocks();
   queryClient.clear();
-  useAuthStore.setState({ status: 'booting', token: null, tokenServerId: null });
+  useAuthStore.setState({ status: 'booting', token: null, tokenServerId: null, notice: null });
   seedActiveServer();
 });
 
@@ -150,6 +150,62 @@ describe('authStore', () => {
     >;
     expect(headers.Authorization).toBe('Bearer tok-1');
     expect(useAuthStore.getState()).toMatchObject({ status: 'signedOut', token: null });
+    expect(useAuthStore.getState().notice).toEqual({
+      message: "You've been signed out. Please sign in again.",
+      tone: 'info',
+    });
+  });
+});
+
+describe('authStore notices', () => {
+  beforeEach(async () => {
+    await useAuthStore.getState().signIn(AUTH, TEST_SERVER_ID);
+  });
+
+  it('signOut(notice) keeps the notice and its tone for the Login page', async () => {
+    await useAuthStore
+      .getState()
+      .signOut({ message: 'Your account has been deleted.', tone: 'info' });
+    expect(useAuthStore.getState()).toMatchObject({
+      status: 'signedOut',
+      notice: { message: 'Your account has been deleted.', tone: 'info' },
+    });
+  });
+
+  it('a plain Logout sets no notice and clears an older one', async () => {
+    useAuthStore.setState({ notice: { message: 'old', tone: 'error' } });
+    await useAuthStore.getState().signOut();
+    expect(useAuthStore.getState().notice).toBeNull();
+  });
+
+  it('a 401 from the server sets the generic signed-out notice (info tone)', async () => {
+    globalThis.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      headers: { get: () => null },
+      json: async () => ({
+        error: { code: 'not_authenticated', message: 'Please sign in again.' },
+      }),
+    }) as unknown as typeof fetch;
+    await expect(request('/api/v1/me')).rejects.toMatchObject({ status: 401 });
+    expect(useAuthStore.getState().notice).toEqual({
+      message: "You've been signed out. Please sign in again.",
+      tone: 'info',
+    });
+  });
+
+  it('E9 after a failed server switch still uses the error tone', async () => {
+    mocked.setGenericPassword.mockResolvedValueOnce(false);
+    await expect(
+      useAuthStore.getState().switchToServer({
+        serverId: '7d1f2a3b-1111-4222-8333-444455556666',
+        baseUrl: 'http://10.0.0.9:8000',
+      }),
+    ).rejects.toBeDefined();
+    expect(useAuthStore.getState().notice).toEqual({
+      message: "Couldn't save the server on this phone. Try again.",
+      tone: 'error',
+    });
   });
 });
 

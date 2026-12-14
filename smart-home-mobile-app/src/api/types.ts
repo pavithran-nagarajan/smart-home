@@ -58,3 +58,45 @@ export interface ErrorBody {
 export interface ErrorResponse {
   error: ErrorBody;
 }
+
+// ---- user management (design 002) ----
+
+export type MemberAction = 'make_owner' | 'make_member' | 'delete';
+
+export interface MemberOut {
+  user_id: string;
+  name: string;
+  email: string;
+  role: HomeRole;
+  is_you: boolean;
+  /** What the caller may do to this person. The server decides; the app only shows these. */
+  actions: MemberAction[];
+}
+
+export interface MembersOut {
+  members: MemberOut[];
+  owner_count: number;
+}
+
+export interface MemberRoleIn {
+  role: HomeRole;
+}
+
+export interface DeleteAccountIn {
+  password: string;
+}
+
+/** `open` is the effective state; `locked` means REGISTRATION_ENABLED=false on the server. */
+export interface RegistrationOut {
+  open: boolean;
+  locked: boolean;
+}
+
+export interface RegistrationIn {
+  open: boolean;
+}
+
+/** Public answer of GET /api/v1/auth/registration. */
+export interface RegistrationStatusOut {
+  open: boolean;
+}

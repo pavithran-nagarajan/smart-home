@@ -11,4 +11,6 @@ export type AuthStackParamList = {
 export type AppStackParamList = {
   Dashboard: undefined;
   SwitchServer: undefined;
+  Members: undefined;
+  Account: undefined;
 };

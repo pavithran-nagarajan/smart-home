@@ -34,7 +34,7 @@ export function setClientHooks(next: ClientHooks): void {
 }
 
 export interface RequestOptions {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   body?: unknown;
   /**
    * Send the bearer token (only to the server that issued it) and sign out on 401. Default true.

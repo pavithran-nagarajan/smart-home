@@ -90,7 +90,11 @@ export default function LoginScreen({ navigation }: Props) {
           />
         </View>
       ) : null}
-      {(banner ?? notice) ? <ErrorBanner message={(banner ?? notice) as string} /> : null}
+      {banner ? (
+        <ErrorBanner message={banner} />
+      ) : notice ? (
+        <ErrorBanner message={notice.message} tone={notice.tone} />
+      ) : null}
 
       <Controller
         control={control}

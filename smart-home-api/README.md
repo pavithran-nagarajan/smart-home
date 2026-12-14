@@ -1,7 +1,8 @@
 # smart-home-api
 
 FastAPI backend for the smart home CCTV system. Requires Python 3.14. Stage 1 covers
-registration, login, logout, `/me` and household membership (design 001). One server is one
+registration, login, logout, `/me` and household membership (design 001); stage 2 adds user
+management: several owners, members, account deletion and a registration switch (design 002). One server is one
 home (ADR 0005): there is no home id anywhere in the API.
 
 Tools are called straight from the virtualenv (`.venv\Scripts\<tool>` on Windows,
@@ -76,6 +77,55 @@ once, in this order:
 
 `alembic downgrade -1` returns to the old layout: one home holding every member.
 
+## Upgrading to 0003 (several owners, registration switch)
+
+Migration `0003_multiple_owners` drops the "one owner only" index and adds two columns to
+`server_settings` (`registration_open`, `members_version`). No rows change: everybody keeps their
+role, and registration stays exactly as open or closed as before. Do this once, in this order:
+
+1. Stop the API.
+2. Back up the database: copy `data/smart_home.db` together with its `-wal` and `-shm` files, or run
+   `sqlite3 data/smart_home.db ".backup data/smart_home.pre-0003.db"`.
+3. `.venv\Scripts\alembic upgrade head`
+4. Check: `alembic current` shows `0003_multiple_owners`, and the existing account still signs in
+   as owner.
+
+`alembic downgrade -1` restores the "one owner" rule. If there are several owners, the earliest
+one stays owner and the others become members (a warning lists their ids). If registration was
+switched off in the app, a warning tells you to set `REGISTRATION_ENABLED=false` before starting
+the older server, otherwise registration would be open there.
+
+## Who can register
+
+Use the **Registration** switch on the Members page of the app (owners only). It is stored in the
+database, so it survives restarts. Leave `REGISTRATION_ENABLED=true` for that.
+
+`REGISTRATION_ENABLED=false` is a lock: registration stays closed whatever the switch says, the
+app shows the switch as locked, and `PUT /api/v1/server/registration` answers
+`409 registration_locked`. Use it only if nobody should ever be able to create an account from
+outside.
+
+If no owner can reach the switch any more (for example the only owner forgot their password) and
+registration is off, open it again by hand while the API is stopped:
+```
+sqlite3 data/smart_home.db "UPDATE server_settings SET registration_open = 1 WHERE id = 1;"
+```
+
+## Several owners
+
+- A home can have two or more owners. The first account on a server is its owner; later accounts
+  are members.
+- An owner can make a member an owner, and can step down to member while another owner remains.
+- Nobody can demote or delete another owner. Only that owner can step down or delete themselves.
+- An owner can delete a member's account. The person is signed out on every device at once and
+  their account is removed for good.
+- Anyone can delete their own account with their password (`POST /api/v1/me/delete`), except the
+  last owner: a home always keeps at least one owner.
+- Every rule is enforced by the server, in one place, under a database lock, so two people acting
+  at the same moment cannot leave the home without an owner.
+- A deleted person's email is free again. While registration is on they can create a new account,
+  which joins as a member.
+
 ## Connecting the app
 
 The app has no built-in server address. On first open, type your server's address on the server
@@ -91,7 +141,7 @@ page and tap "Register my server". Use one of:
 
 The first account to register on a server becomes its owner, every later account joins the same
 home as a member. So: register the owner on the home Wi-Fi before turning on any tunnel, register
-the family, then set `REGISTRATION_ENABLED=false` and restart.
+the family, then turn the Registration switch off in the app (Members page).
 
 ## Configuration
 
@@ -106,16 +156,19 @@ Set in the environment or in `.env` (see `.env.example`).
 | `SESSION_MAX_DAYS` | `180` | Absolute cap, after which the user must log in again |
 | `SESSION_TOUCH_INTERVAL_MINUTES` | `60` | Throttles `last_used_at` writes |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | `20` | Per client IP, across register, login and logout |
-| `LOGIN_FAILS_PER_EMAIL` | `5` | Failed logins per email per 15 minutes before 429 |
+| `LOGIN_FAILS_PER_EMAIL` | `5` | Failed logins per email per 15 minutes before 429 (wrong passwords on Delete my account count too) |
+| `MEMBER_ACTIONS_PER_MINUTE` | `30` | Per signed-in user, across role changes, deletions, the registration switch and Delete my account |
 | `TRUST_PROXY_HEADERS` | `false` | Read the client IP from `CF-Connecting-IP` / `X-Forwarded-For` |
 | `LOG_LEVEL` | `INFO` | |
 
 ### REGISTRATION_ENABLED
 
-Registration is open by default so every household member can create an account. Once everyone
-is registered, set `REGISTRATION_ENABLED=false` in `.env` and restart. `POST /api/v1/auth/register`
-then returns `403 registration_disabled`; login and existing sessions keep working. It does not
-close by itself after the first user.
+Registration is open by default so every household member can create an account. The owners'
+switch in the app turns it off and on (see "Who can register"). `REGISTRATION_ENABLED=false` in
+`.env` (plus a restart) locks it closed whatever the switch says. When registration is closed,
+`POST /api/v1/auth/register` returns `403 registration_disabled` ("Registration is closed on this
+server."); login and existing sessions keep working. It does not close by itself after the first
+user.
 
 ### HTTPS and tunnel
 
@@ -138,10 +191,17 @@ expectations:
 | --- | --- | --- |
 | `GET /health` | no | 200, liveness only |
 | `GET /api/v1/server-info` | no | 200 `{product, api_version, server_id}`; what the app's "Register my server" checks |
-| `POST /api/v1/auth/register` | no | 201, signed in straight away |
+| `POST /api/v1/auth/register` | no | 201, signed in straight away; 403 `registration_disabled` ("Registration is closed on this server.") when closed |
 | `POST /api/v1/auth/login` | no | 200 |
 | `POST /api/v1/auth/logout` | bearer | 204, revokes the token on the server |
 | `GET /api/v1/me` | bearer | 200, `user` and `home` (`server_id`, `name`, `role`) |
+| `POST /api/v1/me/delete` | bearer | 204, body `{password}`; deletes your own account. 403 `wrong_password`, 409 `last_owner` |
+| `GET /api/v1/members` | owner | 200, everyone in the home with the `actions` you may take on each |
+| `PATCH /api/v1/members/{user_id}` | owner | 200, body `{role}`; make a member an owner, or step yourself down |
+| `DELETE /api/v1/members/{user_id}` | owner | 204, deletes a member's account |
+| `GET /api/v1/server/registration` | owner | 200 `{open, locked}` |
+| `PUT /api/v1/server/registration` | owner | 200, body `{open}`; 409 `registration_locked` when `REGISTRATION_ENABLED=false` |
+| `GET /api/v1/auth/registration` | no | 200 `{open}`; the Register screen asks this before showing the form |
 
 Send `Authorization: Bearer <access_token>`. Tokens are stored on the server only as SHA-256
 hashes.

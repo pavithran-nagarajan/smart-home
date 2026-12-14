@@ -8,9 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import clock
 from app.core.config import Settings, get_settings
+from app.core.rate_limit import get_action_limiter
 from app.db.session import get_db
 from app.models import Session, User
-from app.services import auth_service
+from app.services import auth_service, member_service
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -56,3 +57,21 @@ async def get_current_session(auth: AuthDep) -> Session:
 
 async def get_current_user(auth: AuthDep) -> User:
     return auth.user
+
+
+async def require_owner(auth: AuthDep) -> AuthContext:
+    """403 `forbidden` for members. Write endpoints check the role again under the lock."""
+    if auth.role != "owner":
+        raise member_service.forbidden()
+    return auth
+
+
+OwnerDep = Annotated[AuthContext, Depends(require_owner)]
+
+
+async def limit_member_actions(auth: AuthDep, settings: SettingsDep) -> None:
+    """Per-user action limit (429). Declared after the owner check so a member gets 403 first."""
+    get_action_limiter().hit(str(auth.user.id), settings)
+
+
+ActionLimitDep = Annotated[None, Depends(limit_member_actions)]

@@ -20,7 +20,7 @@ from app.core.security import (
 from app.models import HomeMember, ServerSettings, Session, User
 from app.schemas.auth import AuthOut, LoginIn, RegisterIn
 from app.schemas.user import UserOut
-from app.services import server_service
+from app.services import member_service, server_service
 
 _MAX_HOME_NAME = 100
 _MAX_USER_AGENT = 255
@@ -66,6 +66,13 @@ def new_session(
     return token, session
 
 
+REGISTRATION_CLOSED_MESSAGE = "Registration is closed on this server."
+
+
+def registration_closed() -> AppError:
+    return AppError("registration_disabled", REGISTRATION_CLOSED_MESSAGE, 403)
+
+
 async def register(
     db: AsyncSession,
     data: RegisterIn,
@@ -73,11 +80,13 @@ async def register(
     now: datetime,
     user_agent: str | None = None,
 ) -> AuthResult:
-    """Create user, household membership and session in one transaction (ADR 0005)."""
-    if not settings.registration_enabled:
-        raise AppError(
-            "registration_disabled", "Registration is turned off on this home server.", 403
-        )
+    """Create user, household membership and session in one transaction (ADR 0005, 0007).
+
+    The household lock is the first write, so the "no owner yet" decision and the stored
+    registration switch are read from the latest committed state.
+    """
+    if not settings.registration_enabled:  # locked by the environment: refuse before any work
+        raise registration_closed()
 
     password_hash = await asyncio.to_thread(hash_password, data.password)
     user = User(
@@ -91,6 +100,14 @@ async def register(
         updated_at=now,
     )
     token, session = new_session(user.id, settings, now, user_agent)
+
+    await member_service.lock_household(db)
+    row = await server_service.get_server_settings(db)
+    is_open, _locked = server_service.registration_state(settings, row)
+    if not is_open:  # before the email insert, so a closed server never reveals an email
+        await db.rollback()
+        raise registration_closed()
+
     try:
         db.add(user)
         await db.flush()  # a duplicate email fails here, before the membership exists
@@ -98,35 +115,16 @@ async def register(
         await db.rollback()
         raise AppError("email_taken", "An account with this email already exists.", 409) from None
 
-    role = await _add_membership(db, user.id, now)
+    role: Literal["owner", "member"] = (
+        "member" if await member_service.count_owners(db) > 0 else "owner"
+    )
+    db.add(HomeMember(user_id=user.id, role=role, created_at=now))
     if role == "owner":
         await server_service.claim_home_name(db, default_home_name(data.name), now)
     db.add(session)
     await db.commit()
     server = await server_service.get_server_settings(db)
     return AuthResult(token=token, session=session, user=user, server=server, role=role)
-
-
-async def _add_membership(
-    db: AsyncSession, user_id: uuid.UUID, now: datetime
-) -> Literal["owner", "member"]:
-    """Owner if the server has no owner yet, otherwise member.
-
-    The partial unique index allows one owner only. If a concurrent registration took the
-    owner slot, the insert fails inside a savepoint and is retried once as member.
-    """
-    has_owner = (
-        await db.execute(select(HomeMember.user_id).where(HomeMember.role == "owner").limit(1))
-    ).first() is not None
-    if not has_owner:
-        try:
-            async with db.begin_nested():
-                db.add(HomeMember(user_id=user_id, role="owner", created_at=now))
-            return "owner"
-        except IntegrityError:
-            pass
-    db.add(HomeMember(user_id=user_id, role="member", created_at=now))
-    return "member"
 
 
 def not_authenticated() -> AppError:

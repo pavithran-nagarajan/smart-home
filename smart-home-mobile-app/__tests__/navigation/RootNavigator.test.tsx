@@ -1,6 +1,9 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import * as Keychain from 'react-native-keychain';
 
+import { ME_QUERY_KEY } from '../../src/api/me';
+import { queryClient } from '../../src/api/queryClient';
+import type { MeOut } from '../../src/api/types';
 import RootNavigator from '../../src/navigation/RootNavigator';
 import { setSession } from '../../src/auth/tokenStorage';
 import { writeServers } from '../../src/server/serverStorage';
@@ -9,11 +12,17 @@ import { bootstrapApp } from '../../src/store/bootstrap';
 import { useServerStore } from '../../src/store/serverStore';
 import { renderWithProviders, seedActiveServer, TEST_SERVER_ID } from '../testUtils';
 
+const OWNER_ME: MeOut = {
+  user: { id: 'u1', name: 'Asha', email: 'a@example.com', phone: null, created_at: 'x' },
+  home: { server_id: TEST_SERVER_ID, name: "Asha's Home", role: 'owner' },
+};
+
 async function renderNavigator() {
   return await renderWithProviders(<RootNavigator />);
 }
 
 beforeEach(() => {
+  queryClient.clear();
   (Keychain as unknown as { __reset: () => void }).__reset();
   // The Dashboard fetches /me when shown; keep that request pending.
   globalThis.fetch = jest.fn(() => new Promise(() => undefined)) as unknown as typeof fetch;
@@ -60,6 +69,28 @@ describe('RootNavigator phases', () => {
     await renderNavigator();
     expect(screen.getByText('Cameras')).toBeOnTheScreen();
     expect(screen.queryByText('Welcome back')).toBeNull();
+  });
+
+  it('the signed-in stack has the Members and Account screens', async () => {
+    seedActiveServer();
+    useAuthStore.setState({ status: 'signedIn', token: 't', tokenServerId: TEST_SERVER_ID });
+    queryClient.setQueryData(ME_QUERY_KEY, OWNER_ME);
+    await renderNavigator();
+    await fireEvent.press(screen.getByTestId('card-members'));
+    expect(await screen.findByTestId('screen-members')).toBeOnTheScreen();
+  });
+
+  it('Account opens from the Dashboard card', async () => {
+    seedActiveServer();
+    useAuthStore.setState({ status: 'signedIn', token: 't', tokenServerId: TEST_SERVER_ID });
+    queryClient.setQueryData(ME_QUERY_KEY, {
+      ...OWNER_ME,
+      home: { ...OWNER_ME.home, role: 'member' },
+    });
+    await renderNavigator();
+    expect(screen.queryByTestId('card-members')).toBeNull();
+    await fireEvent.press(screen.getByTestId('card-account'));
+    expect(await screen.findByTestId('screen-account')).toBeOnTheScreen();
   });
 
   it('switches stacks when the stores change, with no navigate call', async () => {

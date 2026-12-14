@@ -1,15 +1,25 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { logout } from '../api/auth';
 import { NetworkError } from '../api/errors';
 import { GENERIC_MESSAGE } from '../api/errorMessages';
-import { useMe } from '../api/me';
+import { ME_QUERY_KEY, useMe } from '../api/me';
 import ComingSoonCard from '../components/ComingSoonCard';
 import ErrorBanner from '../components/ErrorBanner';
+import NavCard from '../components/NavCard';
 import PrimaryButton from '../components/PrimaryButton';
+import {
+  ACCOUNT_CAPTION,
+  ACCOUNT_TITLE,
+  MEMBERS_CAPTION,
+  MEMBERS_HINT,
+  MEMBERS_TITLE,
+  YOUR_HOME,
+} from '../members/messages';
 import type { AppStackParamList } from '../navigation/types';
 import { displayAddress } from '../server/address';
 import { useAuthStore } from '../store/authStore';
@@ -26,6 +36,35 @@ export default function DashboardScreen({ navigation }: Props) {
   const signOut = useAuthStore((state) => state.signOut);
   const { data, isPending, isError, error, refetch } = useMe();
   const [loggingOut, setLoggingOut] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const queryClient = useQueryClient();
+
+  // Catch up on role changes made elsewhere when this screen comes back into view
+  // (not on the first mount, where the just-fetched or seeded data is used).
+  const wasAway = useRef(false);
+  useEffect(() => {
+    const unsubscribeBlur = navigation.addListener('blur', () => {
+      wasAway.current = true;
+    });
+    const unsubscribeFocus = navigation.addListener('focus', () => {
+      if (!wasAway.current) return;
+      wasAway.current = false;
+      void queryClient.invalidateQueries({ queryKey: ME_QUERY_KEY });
+    });
+    return () => {
+      unsubscribeBlur();
+      unsubscribeFocus();
+    };
+  }, [navigation, queryClient]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await refetch();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refetch]);
 
   const confirmLogout = () => {
     Alert.alert('Log out?', 'You will need to sign in again.', [
@@ -56,7 +95,17 @@ export default function DashboardScreen({ navigation }: Props) {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        testID="dashboard-scroll"
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void onRefresh()}
+            accessibilityLabel="Pull to refresh"
+          />
+        }
+      >
         <View style={styles.header}>
           <View style={styles.headerText}>
             {data ? (
@@ -115,6 +164,29 @@ export default function DashboardScreen({ navigation }: Props) {
           />
         ) : null}
 
+        {data || isError ? (
+          <>
+            <Text style={styles.sectionHeading} accessibilityRole="header">
+              {YOUR_HOME}
+            </Text>
+            {data?.home.role === 'owner' ? (
+              <NavCard
+                title={MEMBERS_TITLE}
+                caption={MEMBERS_CAPTION}
+                accessibilityHint={MEMBERS_HINT}
+                onPress={() => navigation.navigate('Members')}
+                testID="card-members"
+              />
+            ) : null}
+            <NavCard
+              title={ACCOUNT_TITLE}
+              caption={ACCOUNT_CAPTION}
+              onPress={() => navigation.navigate('Account')}
+              testID="card-account"
+            />
+          </>
+        ) : null}
+
         <ComingSoonCard title="Cameras" />
         <ComingSoonCard title="Door sensors" />
         <ComingSoonCard title="Recent alerts" />
@@ -136,6 +208,7 @@ const styles = StyleSheet.create({
   welcome: { fontSize: 24, fontWeight: '700' },
   home: { fontSize: 16, color: '#5F6B7A', marginTop: 4 },
   server: { fontSize: 13, color: '#5F6B7A', marginTop: 4 },
+  sectionHeading: { fontSize: 18, fontWeight: '700', marginTop: 4, marginBottom: 12 },
   switchRow: { alignItems: 'flex-start', marginBottom: 12 },
   skeleton: { backgroundColor: '#E3E7ED', borderRadius: 6 },
   skeletonTitle: { height: 28, width: '70%', marginBottom: 8 },
