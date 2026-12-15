@@ -12,5 +12,5 @@ env:
       NAME: ${NAME}
       EMAIL: ${output.email}
       PASSWORD: ${PASSWORD}
-- assertVisible: 'Welcome, E2E Tester'
+- assertVisible: 'Good (morning|afternoon|evening), E2E'
 - assertVisible: 'Cameras'

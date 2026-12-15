@@ -12,7 +12,7 @@ npm install
 There is no build-time configuration: the app has no built-in server address. On first open it shows
 the server page ("Connect your Smart Home server"); type the address of your server and tap
 **Register my server**. The app checks that the address answers as a Smart Home server, saves it on
-the phone, and shows Login. The Dashboard shows the connected server and has a **Switch server**
+the phone, and shows Login. The Home screen shows the connected server on a card with a **Switch**
 link, and Login has a **Change server** link.
 
 What to type: `192.168.1.20:8000` (LAN), a Tailscale name such as `homeserver.tailnet-abc.ts.net`,
@@ -35,6 +35,25 @@ npx expo start --dev-client
 npx tsc --noEmit && npx eslint . && npx prettier --check . && npx jest
 ```
 
+## Icon font
+
+The app draws its icons from two small fonts in `assets/fonts/` (outline and filled
+Material Symbols Rounded), made by a script from Google's variable font at a pinned commit of
+`google/material-design-icons`. The generated files (the two `.ttf` files and
+`src/theme/iconGlyphs.ts`) are committed, so building the app needs no Python. Run the script only
+to add or change an icon (edit `ICON_NAMES` in `scripts/build-icon-font.py` first). Use a throwaway
+virtual environment and a download folder outside the repository:
+
+```
+python -m venv <temp>/fontvenv
+<temp>/fontvenv/Scripts/python -m pip install fonttools==4.69.1     # Windows; use bin/ on macOS and Linux
+<temp>/fontvenv/Scripts/python -I scripts/build-icon-font.py --download-dir <temp>/icon-src
+```
+
+Running it again gives byte-identical files. An icon name that is not in Google's codepoints file
+stops the script with a clear message. The Material Symbols licence (Apache 2.0) is in
+`assets/fonts/LICENSE-material-symbols.txt`.
+
 ## End-to-end tests (Maestro, Android emulator)
 
 Flows live in `e2e/` and run against a separate test API with a throwaway database. They create
@@ -43,12 +62,13 @@ the same DB. Only fake data is used (example.com emails, fake phone numbers).
 
 | Flow                        | What it checks                                                                                                                                                                                                               |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `register.yaml`             | Register a new user and land on the Dashboard ("Welcome, E2E Tester").                                                                                                                                                       |
-| `relaunch.yaml`             | Stop and reopen the app (state kept); it opens straight on the Dashboard.                                                                                                                                                    |
+| `register.yaml`             | Register a new user and land on Home (the greeting "Good morning, E2E", or afternoon or evening).                                                                                                                            |
+| `relaunch.yaml`             | Stop and reopen the app (state kept); it opens straight on Home.                                                                                                                                                             |
 | `logout.yaml`               | Logout, confirm "Log out?", land on Sign in. (Old-token rejection is an API-level check for the tester.)                                                                                                                     |
 | `login-wrong-password.yaml` | Wrong password shows "Email or password is incorrect".                                                                                                                                                                       |
 | `register-duplicate.yaml`   | Registering a taken email shows "An account with this email already exists." under Email.                                                                                                                                    |
-| `register-phone.yaml`       | India + 9 digits shows the India length error; switching to Singapore re-checks it; Singapore + 8 digits registers and lands on the Dashboard.                                                                               |
+| `register-phone.yaml`       | India + 9 digits shows the India length error; switching to Singapore re-checks it; Singapore + 8 digits registers and lands on Home.                                                                                        |
+| `theme-and-tabs.yaml`       | Register, visit the Rooms, Automations and Settings tabs, choose Light, restart and see it is still chosen, switch back to Dark, return to Home.                                                                             |
 | `first-run-server.yaml`     | Clear app data; the server page shows first; register `localhost:8000`; Login shows the server; after a restart Login shows again, not the server page.                                                                      |
 | `server-bad-address.yaml`   | `localhost:9` shows "Can't reach a server...", `localhost:8081` (Metro) shows "This address is not a Smart Home server.", `http://example.com` shows the https message; the server page stays; then the real test API works. |
 | `switch-server.yaml`        | Needs a second test API on port 8002. Switch server, Back keeps the user signed in; register `localhost:8002` and a user there; switch back to the first server and sign in.                                                 |
@@ -81,7 +101,7 @@ Prerequisites: Android emulator running with the dev client installed, Java, and
 `adb devices` (for example `emulator-5554`). Always pass `--device` / `-s` so a physical phone is not touched.
 
 One-time device setup: turn off the dev client's floating **Tools** (gear) button, which sits on top of
-the Dashboard's Logout link and would take the flows' taps. Open the dev menu (tap the gear, or press
+the Home screen's Logout button and would take the flows' taps. Open the dev menu (tap the gear, or press
 `m` in the Metro terminal), then switch **Tools button** off. The setting is kept until you switch it
 back on; the dev menu still opens by shaking the device or pressing `m` in Metro.
 
@@ -169,10 +189,14 @@ matched case-insensitively (`(?i)yes, make owner`) because Android may show them
 
 ### Selectors
 
-Flows match visible text and accessibility labels (for example `Create an account`,
+Flows match visible text and accessibility labels (for example `Create an account`, the Home
+greeting `Good (morning|afternoon|evening).*`, `Connected . http://localhost:8000` for the server
+card (the `.` stands for the `·` separator),
 `Country code, India +91`), the button test ids `button-create-account` and `button-sign-in`
 (the screen titles use the same words, so text would be ambiguous), `button-register-my-server`,
-`button-switch-server` and `button-change-server`, and the text-field test ids `input-name`,
+`button-switch-server` and `button-change-server`, the tab ids `tab-home`, `tab-rooms`, `tab-automations` and
+`tab-settings`, the theme radios `theme-option-dark`, `theme-option-light` and
+`theme-option-system`, `button-logout`, `server-card`, and the text-field test ids `input-name`,
 `input-email`, `input-phone-optional`, `input-password`, `input-confirm-password` and
 `input-server-address`. The user-management flows also use `card-members`, `card-account`,
 `member-<user id>`, `member-role-<user id>`, `button-make-owner-<user id>`,

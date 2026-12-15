@@ -1,4 +1,5 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
+import { BackHandler } from 'react-native';
 import * as Keychain from 'react-native-keychain';
 
 import { ME_QUERY_KEY } from '../../src/api/me';
@@ -175,5 +176,128 @@ describe('bootstrapApp', () => {
     await setSession('7d1f2a3b-1111-4222-8333-444455556666', 'other');
     await bootstrapApp();
     expect(useAuthStore.getState().status).toBe('signedOut');
+  });
+});
+
+describe('signed-in tabs (design 003, 5.1)', () => {
+  // BackHandler has no test helper: record the handlers and call them last-in-first-out.
+  let backHandlers: ((event: never) => boolean | null | undefined)[] = [];
+  const pressBack = () => {
+    for (const handler of [...backHandlers].reverse()) {
+      if (handler(undefined as never)) return;
+    }
+  };
+  beforeEach(() => {
+    backHandlers = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+      backHandlers.push(handler);
+      return {
+        remove: () => {
+          backHandlers = backHandlers.filter((h) => h !== handler);
+        },
+      };
+    });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  const signIn = (me: MeOut = OWNER_ME) => {
+    seedActiveServer();
+    useAuthStore.setState({ status: 'signedIn', token: 't', tokenServerId: TEST_SERVER_ID });
+    queryClient.setQueryData(ME_QUERY_KEY, me);
+  };
+
+  it('shows the tab bar with four tabs and Home selected', async () => {
+    signIn();
+    await renderNavigator();
+    for (const [id, label] of [
+      ['tab-home', 'Home'],
+      ['tab-rooms', 'Rooms'],
+      ['tab-automations', 'Automations'],
+      ['tab-settings', 'Settings'],
+    ]) {
+      const tab = screen.getByTestId(id);
+      expect(tab.props.accessibilityRole).toBe('tab');
+      expect(tab.props.accessibilityLabel).toBe(label);
+    }
+    expect(screen.getByTestId('tab-home').props.accessibilityState).toMatchObject({
+      selected: true,
+    });
+    expect(screen.getByTestId('tab-rooms').props.accessibilityState).toMatchObject({
+      selected: false,
+    });
+  });
+
+  it('each tab press shows its screen and selects the tab', async () => {
+    signIn();
+    await renderNavigator();
+
+    await fireEvent.press(screen.getByTestId('tab-rooms'));
+    expect(await screen.findByTestId('screen-rooms')).toBeOnTheScreen();
+    expect(screen.getByText('Rooms are coming soon')).toBeOnTheScreen();
+    expect(screen.getByTestId('tab-rooms').props.accessibilityState).toMatchObject({
+      selected: true,
+    });
+
+    await fireEvent.press(screen.getByTestId('tab-automations'));
+    expect(await screen.findByTestId('screen-automations')).toBeOnTheScreen();
+    expect(screen.getByText('Automations are coming soon')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByTestId('tab-settings'));
+    expect(await screen.findByTestId('screen-settings')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByTestId('tab-home'));
+    expect(await screen.findByText('Cameras')).toBeOnTheScreen();
+  });
+
+  it('Members and Account open over the tabs, and Back returns to Home', async () => {
+    signIn();
+    await renderNavigator();
+    await fireEvent.press(screen.getByTestId('card-members'));
+    expect(await screen.findByTestId('screen-members')).toBeOnTheScreen();
+    expect(screen.queryByTestId('tab-home')).toBeNull();
+
+    await act(async () => {
+      pressBack();
+    });
+    expect(await screen.findByTestId('card-members')).toBeOnTheScreen();
+    expect(screen.getByTestId('tab-home')).toBeOnTheScreen();
+  });
+
+  it('Back from Settings goes to Home', async () => {
+    signIn();
+    await renderNavigator();
+    await fireEvent.press(screen.getByTestId('tab-settings'));
+    expect(await screen.findByTestId('screen-settings')).toBeOnTheScreen();
+    await act(async () => {
+      pressBack();
+    });
+    expect(await screen.findByText('Cameras')).toBeOnTheScreen();
+    expect(screen.getByTestId('tab-home').props.accessibilityState).toMatchObject({
+      selected: true,
+    });
+  });
+
+  it('registers the design preview only in development', async () => {
+    const loaded = jest.fn();
+    const load = (dev: boolean) => {
+      const previous = (globalThis as { __DEV__?: boolean }).__DEV__;
+      (globalThis as { __DEV__?: boolean }).__DEV__ = dev;
+      try {
+        jest.isolateModules(() => {
+          jest.doMock('../../src/screens/DesignPreviewScreen', () => {
+            loaded();
+            return { __esModule: true, default: () => null };
+          });
+          jest.requireActual('../../src/navigation/RootNavigator');
+        });
+      } finally {
+        (globalThis as { __DEV__?: boolean }).__DEV__ = previous;
+        jest.dontMock('../../src/screens/DesignPreviewScreen');
+      }
+    };
+    load(false);
+    expect(loaded).not.toHaveBeenCalled();
+    load(true);
+    expect(loaded).toHaveBeenCalledTimes(1);
   });
 });

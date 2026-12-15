@@ -1,7 +1,10 @@
 import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, View } from 'react-native';
 
 import { PHONE_COUNTRIES, type PhoneCountryIso, getPhoneCountry } from '../auth/phoneCountries';
+import { makeStyles } from '../theme/makeStyles';
+import AppText from './AppText';
+import Icon from './Icon';
 
 interface Props {
   value: PhoneCountryIso;
@@ -14,6 +17,7 @@ interface Props {
  * country. No native module, so it ships through Metro to an existing dev client.
  */
 export default function CountryCodeSelect({ value, onChange, disabled = false }: Props) {
+  const styles = useStyles();
   const [open, setOpen] = useState(false);
   const selected = getPhoneCountry(value);
   const text = `${selected.name} (${selected.dialCode})`;
@@ -31,10 +35,8 @@ export default function CountryCodeSelect({ value, onChange, disabled = false }:
         accessibilityState={{ disabled, expanded: open }}
         style={[styles.button, disabled ? styles.disabled : null]}
       >
-        <Text style={styles.buttonText}>{text}</Text>
-        <Text style={styles.caret} importantForAccessibility="no">
-          {'▾'}
-        </Text>
+        <AppText variant="body">{text}</AppText>
+        <Icon name="expand_more" color="textSecondary" />
       </Pressable>
       <Modal
         testID="country-code-modal"
@@ -62,12 +64,14 @@ export default function CountryCodeSelect({ value, onChange, disabled = false }:
                   accessibilityRole="radio"
                   accessibilityLabel={`${country.name} ${country.dialCode}`}
                   accessibilityState={{ checked }}
-                  style={[styles.row, checked ? styles.rowSelected : null]}
+                  style={({ pressed }) => [
+                    styles.row,
+                    pressed && styles.rowPressed,
+                    checked && styles.rowSelected,
+                  ]}
                 >
-                  <Text style={[styles.rowText, checked ? styles.rowTextSelected : null]}>
-                    {`${country.name} (${country.dialCode})`}
-                  </Text>
-                  {checked ? <Text style={styles.check}>{'✓'}</Text> : null}
+                  <AppText variant="body">{`${country.name} (${country.dialCode})`}</AppText>
+                  {checked ? <Icon name="check" color="primaryText" /> : null}
                 </Pressable>
               );
             })}
@@ -78,35 +82,37 @@ export default function CountryCodeSelect({ value, onChange, disabled = false }:
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((t) => ({
   button: {
-    minHeight: 48,
-    paddingHorizontal: 12,
+    minHeight: t.size.touch,
+    minWidth: t.size.touch,
+    paddingHorizontal: t.space.md,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    borderRightWidth: 1,
-    borderRightColor: '#B6BEC9',
+    gap: t.space.xs,
+    borderRightWidth: t.border.hairline,
+    borderRightColor: t.colors.outlineStrong,
   },
-  disabled: { opacity: 0.5 },
-  buttonText: { fontSize: 16 },
-  caret: { fontSize: 14, color: '#5F6B7A' },
+  disabled: { opacity: t.opacity.disabled },
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    backgroundColor: t.colors.scrim,
     justifyContent: 'center',
-    padding: 24,
+    padding: t.space.lg,
   },
-  panel: { backgroundColor: '#fff', borderRadius: 12, overflow: 'hidden' },
+  panel: {
+    backgroundColor: t.colors.surface,
+    borderRadius: t.radius.card,
+    overflow: 'hidden',
+  },
   row: {
-    minHeight: 48,
-    paddingHorizontal: 16,
+    alignSelf: 'stretch',
+    minHeight: t.size.touch,
+    paddingHorizontal: t.space.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  rowSelected: { backgroundColor: '#E8F0FD' },
-  rowText: { fontSize: 16 },
-  rowTextSelected: { fontWeight: '700', color: '#1A5FD0' },
-  check: { fontSize: 16, color: '#1A5FD0', fontWeight: '700' },
-});
+  rowPressed: { backgroundColor: t.colors.surfaceRaised },
+  rowSelected: { backgroundColor: t.colors.primaryContainer },
+}));

@@ -14,5 +14,5 @@ env:
       PASSWORD: ${PASSWORD}
 - stopApp
 - runFlow: subflows/open-app.yaml
-- assertVisible: 'Welcome, E2E Tester'
+- assertVisible: 'Good (morning|afternoon|evening), E2E'
 - assertNotVisible: 'Welcome back'

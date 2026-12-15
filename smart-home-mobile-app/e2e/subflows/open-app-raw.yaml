@@ -7,7 +7,7 @@ appId: com.smarthome.app
     link: exp+smart-home-mobile-app://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081
 # Either the app or the dev-menu onboarding popup shows up first.
 - extendedWaitUntil:
-    visible: 'Welcome back|Welcome, .*|Connect your Smart Home server|Continue'
+    visible: 'Welcome back|Good (morning|afternoon|evening).*|Connect your Smart Home server|Continue'
     timeout: 120000
 - runFlow:
     when:
@@ -15,7 +15,7 @@ appId: com.smarthome.app
     commands:
       - tapOn: 'Continue'
 - extendedWaitUntil:
-    visible: 'Welcome back|Welcome, .*|Connect your Smart Home server'
+    visible: 'Welcome back|Good (morning|afternoon|evening).*|Connect your Smart Home server'
     timeout: 60000
 # The dev client can pop its dev menu over the app on launch; close it with Back.
 - waitForAnimationToEnd:

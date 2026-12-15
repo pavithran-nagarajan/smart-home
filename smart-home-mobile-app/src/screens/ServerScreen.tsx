@@ -1,9 +1,14 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 
+import AppText from '../components/AppText';
 import FormScrollView from '../components/FormScrollView';
+import ListGroup from '../components/ListGroup';
+import ListRow from '../components/ListRow';
+import Pill from '../components/Pill';
 import PrimaryButton from '../components/PrimaryButton';
+import SectionHeader from '../components/SectionHeader';
 import TextField from '../components/TextField';
 import type {
   AppStackParamList,
@@ -16,6 +21,8 @@ import { E9, E10, E11 } from '../server/messages';
 import { ServerLimitError, ServerStorageError, type SavedServer } from '../server/serverStorage';
 import { useAuthStore } from '../store/authStore';
 import { useServerStore } from '../store/serverStore';
+import { makeStyles } from '../theme/makeStyles';
+import { useTheme } from '../theme/ThemeProvider';
 
 export type ServerScreenMode = 'firstRun' | 'change' | 'switch';
 
@@ -42,6 +49,8 @@ function rowName(server: SavedServer): string {
  * One component for the three modes; the navigator decides where it is shown.
  */
 export default function ServerScreen({ mode, navigation }: Props) {
+  const styles = useStyles();
+  const theme = useTheme();
   const servers = useServerStore((state) => state.servers);
   const activeServerId = useServerStore((state) => state.activeServerId);
   const saveAndActivate = useServerStore((state) => state.saveAndActivate);
@@ -117,46 +126,60 @@ export default function ServerScreen({ mode, navigation }: Props) {
 
   return (
     <FormScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.title} accessibilityRole="header">
+      <AppText variant="display" accessibilityRole="header" style={styles.title}>
         {heading}
-      </Text>
+      </AppText>
       {mode === 'firstRun' ? (
-        <Text style={styles.intro}>Enter the address of the Smart Home server in your home.</Text>
+        <AppText color="textSecondary" style={styles.intro}>
+          Enter the address of the Smart Home server in your home.
+        </AppText>
       ) : null}
 
       {showList ? (
         <View style={styles.list}>
-          <Text style={styles.sectionTitle} accessibilityRole="header">
-            Saved servers
-          </Text>
-          {sorted.map((server) => {
-            const current = server.id === activeServerId;
-            const address_ = displayAddress(server.baseUrl);
-            const loading = busy?.kind === 'row' && busy.id === server.id;
-            return (
-              <Pressable
-                key={server.id}
-                testID={`server-row-${server.id}`}
-                onPress={checking ? undefined : () => void chooseSaved(server)}
-                disabled={checking}
-                accessibilityRole="button"
-                accessibilityLabel={`${rowName(server)}, ${address_}${current ? ', current server' : ''}`}
-                accessibilityState={{ disabled: checking, busy: loading }}
-                style={[styles.row, checking && styles.rowDisabled]}
-              >
-                <View style={styles.rowText}>
-                  <Text style={styles.rowTitle}>{rowName(server)}</Text>
-                  <Text style={styles.rowSubtitle}>{address_}</Text>
-                </View>
-                {loading ? <Text style={styles.rowTag}>Checking...</Text> : null}
-                {current ? <Text style={styles.rowTag}>Current</Text> : null}
-              </Pressable>
-            );
-          })}
+          <SectionHeader title="Saved servers" />
+          <ListGroup>
+            {sorted.map((server) => {
+              const current = server.id === activeServerId;
+              const address_ = displayAddress(server.baseUrl);
+              const loading = busy?.kind === 'row' && busy.id === server.id;
+              return (
+                <ListRow
+                  key={server.id}
+                  testID={`server-row-${server.id}`}
+                  icon="dns"
+                  title={rowName(server)}
+                  subtitle={address_}
+                  onPress={() => void chooseSaved(server)}
+                  disabled={checking}
+                  busy={loading}
+                  accessibilityLabel={`${rowName(server)}, ${address_}${current ? ', current server' : ''}`}
+                  trailing={
+                    loading ? (
+                      <View style={styles.checking}>
+                        <ActivityIndicator color={theme.colors.primaryText} />
+                        <AppText variant="label" color="primaryText">
+                          Checking...
+                        </AppText>
+                      </View>
+                    ) : current ? (
+                      <Pill text="Current" tone="primary" />
+                    ) : undefined
+                  }
+                />
+              );
+            })}
+          </ListGroup>
           {listError ? (
-            <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
+            <AppText
+              variant="label"
+              color="alertText"
+              style={styles.error}
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
+            >
               {listError}
-            </Text>
+            </AppText>
           ) : null}
         </View>
       ) : null}
@@ -185,31 +208,14 @@ export default function ServerScreen({ mode, navigation }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  content: { padding: 24, flexGrow: 1, justifyContent: 'center' },
-  title: { fontSize: 28, fontWeight: '700', marginBottom: 12 },
-  intro: { fontSize: 16, color: '#5F6B7A', marginBottom: 24 },
-  list: { marginBottom: 24 },
-  sectionTitle: { fontSize: 14, fontWeight: '600', marginBottom: 6 },
-  row: {
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#B6BEC9',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginBottom: 8,
-    backgroundColor: '#fff',
-  },
-  rowDisabled: { opacity: 0.6 },
-  rowText: { flex: 1 },
-  rowTitle: { fontSize: 16, fontWeight: '600' },
-  rowSubtitle: { fontSize: 13, color: '#5F6B7A', marginTop: 2 },
-  rowTag: { fontSize: 13, fontWeight: '600', color: '#1A5FD0', marginLeft: 8 },
-  error: { color: '#B3261E', fontSize: 13, marginTop: 4 },
-});
+const useStyles = makeStyles((t) => ({
+  content: { padding: t.space.screen, flexGrow: 1, justifyContent: 'center' },
+  title: { marginBottom: t.space.sm },
+  intro: { marginBottom: t.space.lg },
+  list: { marginBottom: t.space.lg },
+  checking: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
+  error: { marginTop: t.space.sm },
+}));
 
 type SetupProps = NativeStackScreenProps<ServerSetupStackParamList, 'ServerSetup'>;
 type ChangeProps = NativeStackScreenProps<AuthStackParamList, 'ChangeServer'>;

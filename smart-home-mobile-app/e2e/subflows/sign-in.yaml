@@ -12,5 +12,5 @@ appId: com.smarthome.app
 - tapOn:
     id: 'button-sign-in'
 - extendedWaitUntil:
-    visible: 'Welcome, .*'
+    visible: 'Good (morning|afternoon|evening).*'
     timeout: 30000

@@ -1,9 +1,9 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useMutation } from '@tanstack/react-query';
-import { type ComponentRef, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
 import { register } from '../api/auth';
 import { ApiError } from '../api/errors';
@@ -11,11 +11,13 @@ import { commonErrorMessage, GENERIC_MESSAGE } from '../api/errorMessages';
 import { useRegistrationStatus } from '../api/registration';
 import { DEFAULT_PHONE_COUNTRY, getPhoneCountry } from '../auth/phoneCountries';
 import { registerSchema, type RegisterFormValues, toRegisterRequest } from '../auth/validation';
+import AppText from '../components/AppText';
 import CountryCodeSelect from '../components/CountryCodeSelect';
 import ErrorBanner from '../components/ErrorBanner';
 import FormScrollView from '../components/FormScrollView';
 import PrimaryButton from '../components/PrimaryButton';
-import TextField from '../components/TextField';
+import SecondaryButton from '../components/SecondaryButton';
+import TextField, { type TextFieldRef } from '../components/TextField';
 import {
   REGISTER_CLOSED_BACK,
   REGISTER_CLOSED_RETRY,
@@ -25,11 +27,12 @@ import {
 import type { AuthStackParamList } from '../navigation/types';
 import { useAuthStore } from '../store/authStore';
 import { useServerStore } from '../store/serverStore';
+import { makeStyles } from '../theme/makeStyles';
 
 export const EMAIL_TAKEN_MESSAGE = 'An account with this email already exists.';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'Register'>;
-type Input = ComponentRef<typeof TextInput>;
+type Input = TextFieldRef;
 const FORM_FIELDS = ['name', 'email', 'phoneNumber', 'password'] as const;
 // The API calls the phone field `phone`; on this form it is the `phoneNumber` input.
 const SERVER_FIELD_TO_FORM_FIELD: Record<string, string> = { phone: 'phoneNumber' };
@@ -77,19 +80,22 @@ function RegistrationClosed({
   onTryAgain: () => void;
   onBack: () => void;
 }) {
+  const styles = useStyles();
   return (
     <ScrollView
       testID="register-closed"
       style={styles.closedScreen}
       contentContainerStyle={styles.closed}
     >
-      <Text style={styles.title} accessibilityRole="header">
+      <AppText variant="display" accessibilityRole="header" style={styles.title}>
         {REGISTER_CLOSED_TITLE}
-      </Text>
-      <Text style={styles.closedText}>{REGISTER_CLOSED_TEXT}</Text>
+      </AppText>
+      <AppText color="textSecondary" style={styles.closedText}>
+        {REGISTER_CLOSED_TEXT}
+      </AppText>
       <View style={styles.actions}>
         <PrimaryButton title={REGISTER_CLOSED_RETRY} loading={trying} onPress={onTryAgain} />
-        <PrimaryButton title={REGISTER_CLOSED_BACK} variant="link" onPress={onBack} />
+        <SecondaryButton title={REGISTER_CLOSED_BACK} onPress={onBack} />
       </View>
     </ScrollView>
   );
@@ -99,6 +105,7 @@ function RegisterForm({
   navigation,
   onRegistrationClosed,
 }: Props & { onRegistrationClosed: () => void }) {
+  const styles = useStyles();
   const signIn = useAuthStore((state) => state.signIn);
   const [banner, setBanner] = useState<string | null>(null);
   const emailRef = useRef<Input>(null);
@@ -170,9 +177,9 @@ function RegisterForm({
 
   return (
     <FormScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.title} accessibilityRole="header">
+      <AppText variant="display" accessibilityRole="header" style={styles.title}>
         Create your account
-      </Text>
+      </AppText>
       {banner ? <ErrorBanner message={banner} /> : null}
 
       <Controller
@@ -323,11 +330,11 @@ function RegisterForm({
   );
 }
 
-const styles = StyleSheet.create({
-  content: { padding: 24, flexGrow: 1 },
-  title: { fontSize: 28, fontWeight: '700', marginBottom: 24 },
-  actions: { gap: 8, marginTop: 8 },
-  closedScreen: { flex: 1, backgroundColor: '#fff' },
-  closed: { padding: 24, flexGrow: 1, justifyContent: 'center' },
-  closedText: { fontSize: 16, color: '#3B4654', lineHeight: 24, marginBottom: 16 },
-});
+const useStyles = makeStyles((t) => ({
+  content: { padding: t.space.screen, flexGrow: 1 },
+  title: { marginBottom: t.space.lg },
+  actions: { gap: t.space.sm, marginTop: t.space.sm },
+  closedScreen: { flex: 1, backgroundColor: t.colors.background },
+  closed: { padding: t.space.screen, flexGrow: 1, justifyContent: 'center' },
+  closedText: { marginBottom: t.space.md },
+}));

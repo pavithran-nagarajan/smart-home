@@ -1,13 +1,23 @@
 import { type ComponentRef, type ReactNode, type Ref, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, type TextInputProps, View } from 'react-native';
+import { TextInput, type TextInputProps, View } from 'react-native';
+
+import { makeStyles } from '../theme/makeStyles';
+import { useTheme } from '../theme/ThemeProvider';
+import { textStyle } from '../theme/theme';
+import AppText from './AppText';
 import { useEnsureFocusedFieldVisible } from './FormScrollView';
+import IconButton from './IconButton';
+import { kebab } from './kebab';
+
+/** The instance type of the input, for `inputRef` (focus the next field). */
+export type TextFieldRef = ComponentRef<typeof TextInput>;
 
 interface Props extends Omit<TextInputProps, 'style'> {
   label: string;
   error?: string;
   /** Helper text under the input, for example a phone format hint. */
   hint?: string;
-  inputRef?: Ref<ComponentRef<typeof TextInput>>;
+  inputRef?: Ref<TextFieldRef>;
   /** Rendered inside the bordered row, before the input (for example a country-code select). */
   leading?: ReactNode;
 }
@@ -24,28 +34,40 @@ export default function TextField({
   leading,
   secureTextEntry,
   onFocus,
+  onBlur,
   editable = true,
   ...inputProps
 }: Props) {
+  const theme = useTheme();
+  const styles = useStyles();
   const [revealed, setRevealed] = useState(false);
+  const [focused, setFocused] = useState(false);
   const isSecret = secureTextEntry === true;
   const ensureVisible = useEnsureFocusedFieldVisible();
 
   return (
     <View style={styles.container}>
-      <Text style={styles.label}>{label}</Text>
-      <View style={[styles.inputRow, error ? styles.inputError : null]}>
+      <AppText variant="label" style={styles.label}>
+        {label}
+      </AppText>
+      <View style={[styles.inputRow, error ? styles.rowError : focused && styles.rowFocused]}>
         {leading}
         <TextInput
-          testID={`input-${label
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '-')
-            .replace(/^-|-$/g, '')}`}
+          testID={`input-${kebab(label)}`}
+          placeholderTextColor={theme.colors.textSecondary}
+          selectionColor={theme.colors.primary}
+          cursorColor={theme.colors.primary}
+          maxFontSizeMultiplier={1.5}
           {...inputProps}
           ref={inputRef}
           onFocus={(event) => {
+            setFocused(true);
             onFocus?.(event);
             ensureVisible?.();
+          }}
+          onBlur={(event) => {
+            setFocused(false);
+            onBlur?.(event);
           }}
           editable={editable}
           secureTextEntry={isSecret && !revealed}
@@ -55,43 +77,52 @@ export default function TextField({
           style={styles.input}
         />
         {isSecret ? (
-          <Pressable
+          <IconButton
+            icon={revealed ? 'visibility_off' : 'visibility'}
             onPress={() => setRevealed((v) => !v)}
-            accessibilityRole="button"
             accessibilityLabel={revealed ? `Hide ${label}` : `Show ${label}`}
-            style={styles.toggle}
-            hitSlop={8}
-          >
-            <Text style={styles.toggleText}>{revealed ? 'Hide' : 'Show'}</Text>
-          </Pressable>
+          />
         ) : null}
       </View>
       {error ? (
-        <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
+        <AppText
+          variant="label"
+          color="alertText"
+          style={styles.note}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+        >
           {error}
-        </Text>
+        </AppText>
       ) : hint ? (
-        <Text style={styles.hint}>{hint}</Text>
+        <AppText variant="label" color="textSecondary" style={styles.note}>
+          {hint}
+        </AppText>
       ) : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { marginBottom: 16 },
-  label: { fontSize: 14, fontWeight: '600', marginBottom: 6 },
+const useStyles = makeStyles((t) => ({
+  container: { marginBottom: t.space.md },
+  label: { marginBottom: t.space.xs },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#B6BEC9',
-    borderRadius: 8,
-    backgroundColor: '#fff',
+    minHeight: t.size.input,
+    borderWidth: t.border.hairline,
+    borderColor: t.colors.outlineStrong,
+    borderRadius: t.radius.input,
+    backgroundColor: t.colors.surface,
   },
-  inputError: { borderColor: '#D93025' },
-  input: { flex: 1, minHeight: 48, paddingHorizontal: 12, fontSize: 16 },
-  toggle: { minHeight: 48, paddingHorizontal: 12, justifyContent: 'center' },
-  toggleText: { color: '#1A5FD0', fontWeight: '600' },
-  error: { color: '#B3261E', fontSize: 13, marginTop: 4 },
-  hint: { color: '#5F6B7A', fontSize: 13, marginTop: 4 },
-});
+  rowFocused: { borderWidth: t.border.focus, borderColor: t.colors.primary },
+  rowError: { borderWidth: t.border.focus, borderColor: t.colors.alertText },
+  input: {
+    ...textStyle(t, 'body'),
+    flex: 1,
+    minHeight: t.size.touch,
+    paddingHorizontal: t.space.md,
+    color: t.colors.textPrimary,
+  },
+  note: { marginTop: t.space.xs },
+}));

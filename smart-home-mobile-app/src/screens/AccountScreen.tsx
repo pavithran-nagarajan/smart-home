@@ -1,16 +1,21 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { deleteMyAccount } from '../api/account';
 import { ApiError, NetworkError } from '../api/errors';
 import { commonErrorMessage, GENERIC_MESSAGE, NETWORK_MESSAGE } from '../api/errorMessages';
 import { MEMBERS_QUERY_KEY, useMembers } from '../api/members';
 import { useMe } from '../api/me';
+import AppText from '../components/AppText';
 import BottomSheet from '../components/BottomSheet';
 import ErrorBanner from '../components/ErrorBanner';
+import ListGroup from '../components/ListGroup';
 import PrimaryButton from '../components/PrimaryButton';
+import SectionHeader from '../components/SectionHeader';
+import Skeleton from '../components/Skeleton';
 import TextField from '../components/TextField';
 import {
   ACCOUNT_DELETE_HEADING,
@@ -34,10 +39,15 @@ import type { AppStackParamList } from '../navigation/types';
 import { displayAddress } from '../server/address';
 import { useAuthStore } from '../store/authStore';
 import { useServerStore } from '../store/serverStore';
+import { makeStyles } from '../theme/makeStyles';
+import { useTheme } from '../theme/ThemeProvider';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'Account'>;
 
 export default function AccountScreen({ navigation }: Props) {
+  const styles = useStyles();
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const signOut = useAuthStore((state) => state.signOut);
   const activeServer = useServerStore((state) =>
@@ -126,19 +136,26 @@ export default function AccountScreen({ navigation }: Props) {
     <ScrollView
       testID="screen-account"
       style={styles.screen}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + theme.space.lg }]}
       keyboardShouldPersistTaps="handled"
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => void onRefresh()}
+          colors={[theme.colors.primary]}
+          progressBackgroundColor={theme.colors.surface}
+        />
+      }
     >
       {data ? (
-        <View style={styles.details}>
+        <ListGroup dividerInset={theme.space.md}>
           <Detail label="Name" value={data.user.name} />
           <Detail label="Email" value={data.user.email} />
           <Detail label="Phone" value={data.user.phone ?? ACCOUNT_PHONE_EMPTY} />
           <Detail label="Role" value={isOwner ? BADGE_OWNER : BADGE_MEMBER} />
           {data.home.name ? <Detail label="Home" value={data.home.name} /> : null}
           {serverAddress ? <Detail label="Server" value={serverAddress} /> : null}
-        </View>
+        </ListGroup>
       ) : me.isError ? (
         <ErrorBanner
           message={me.error instanceof NetworkError ? CANT_REACH_TITLE : GENERIC_MESSAGE}
@@ -153,21 +170,22 @@ export default function AccountScreen({ navigation }: Props) {
         >
           {[0, 1, 2, 3].map((i) => (
             <View key={i} style={styles.skeletonRow}>
-              <View style={[styles.skeleton, styles.skeletonLabel]} />
-              <View style={[styles.skeleton, styles.skeletonValue]} />
+              <Skeleton variant="label" width="25%" />
+              <View style={styles.skeletonGap} />
+              <Skeleton variant="body" width="60%" />
             </View>
           ))}
         </View>
       )}
 
       {data ? (
-        <View style={styles.danger}>
-          <Text style={styles.heading} accessibilityRole="header">
-            {ACCOUNT_DELETE_HEADING}
-          </Text>
+        <View>
+          <SectionHeader title={ACCOUNT_DELETE_HEADING} />
           {lastOwner ? (
             <>
-              <Text style={styles.body}>{ACCOUNT_LAST_OWNER}</Text>
+              <AppText color="textSecondary" style={styles.body}>
+                {ACCOUNT_LAST_OWNER}
+              </AppText>
               <View style={styles.linkRow}>
                 <PrimaryButton
                   title={ACCOUNT_GO_TO_MEMBERS}
@@ -179,7 +197,9 @@ export default function AccountScreen({ navigation }: Props) {
             </>
           ) : (
             <>
-              <Text style={styles.body}>{ACCOUNT_DELETE_TEXT}</Text>
+              <AppText color="textSecondary" style={styles.body}>
+                {ACCOUNT_DELETE_TEXT}
+              </AppText>
               <PrimaryButton
                 title={ACCOUNT_DELETE_HEADING}
                 variant="danger"
@@ -193,7 +213,9 @@ export default function AccountScreen({ navigation }: Props) {
       ) : null}
 
       <BottomSheet visible={sheetOpen} title={SHEET_TITLE} onClose={closeSheet} busy={sending}>
-        <Text style={styles.body}>{SHEET_TEXT}</Text>
+        <AppText color="textSecondary" style={styles.body}>
+          {SHEET_TEXT}
+        </AppText>
         {sheetError ? <ErrorBanner message={sheetError} /> : null}
         <TextField
           label="Password"
@@ -234,33 +256,29 @@ export default function AccountScreen({ navigation }: Props) {
 }
 
 function Detail({ label, value }: { label: string; value: string }) {
+  const styles = useStyles();
   return (
     <View style={styles.detail} accessible accessibilityLabel={`${label}: ${value}`}>
-      <Text style={styles.label}>{label}</Text>
-      <Text style={styles.value}>{value}</Text>
+      <AppText variant="label" color="textSecondary">
+        {label}
+      </AppText>
+      <AppText>{value}</AppText>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#fff' },
-  content: { padding: 24, paddingBottom: 40 },
-  details: {
-    backgroundColor: '#F3F5F8',
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+const useStyles = makeStyles((t) => ({
+  screen: { flex: 1, backgroundColor: t.colors.background },
+  content: { padding: t.space.screen },
+  detail: {
+    minHeight: t.size.row,
+    paddingHorizontal: t.space.md,
+    paddingVertical: t.space.sm,
+    justifyContent: 'center',
   },
-  detail: { paddingVertical: 8 },
-  label: { fontSize: 13, color: '#5F6B7A', marginBottom: 2 },
-  value: { fontSize: 16 },
-  danger: { marginTop: 28 },
-  heading: { fontSize: 18, fontWeight: '700', marginBottom: 8 },
-  body: { fontSize: 15, color: '#3B4654', lineHeight: 22, marginBottom: 16 },
+  body: { marginBottom: t.space.md },
   linkRow: { alignItems: 'flex-start' },
-  sheetActions: { gap: 8, marginTop: 4 },
-  skeletonRow: { paddingVertical: 8 },
-  skeleton: { backgroundColor: '#E3E7ED', borderRadius: 6 },
-  skeletonLabel: { height: 12, width: '25%', marginBottom: 6 },
-  skeletonValue: { height: 18, width: '60%' },
-});
+  sheetActions: { gap: t.space.sm, marginTop: t.space.xs },
+  skeletonRow: { paddingVertical: t.space.sm },
+  skeletonGap: { height: t.space.xs },
+}));

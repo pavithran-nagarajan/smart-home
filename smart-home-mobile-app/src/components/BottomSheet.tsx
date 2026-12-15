@@ -1,4 +1,4 @@
-import { type ComponentRef, type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import {
   AccessibilityInfo,
   findNodeHandle,
@@ -7,9 +7,13 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { makeStyles } from '../theme/makeStyles';
+import { useTheme } from '../theme/ThemeProvider';
+import AppText, { type AppTextRef } from './AppText';
 
 interface Props {
   visible: boolean;
@@ -22,7 +26,10 @@ interface Props {
 
 /** A small bottom sheet on the core Modal (no extra dependency). */
 export default function BottomSheet({ visible, title, onClose, busy = false, children }: Props) {
-  const titleRef = useRef<ComponentRef<typeof Text>>(null);
+  const styles = useStyles();
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const titleRef = useRef<AppTextRef>(null);
 
   useEffect(() => {
     if (!visible) return;
@@ -58,10 +65,22 @@ export default function BottomSheet({ visible, title, onClose, busy = false, chi
         />
         <View style={styles.sheet} accessibilityViewIsModal>
           <View style={styles.handle} />
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-            <Text ref={titleRef} style={styles.title} accessibilityRole="header" accessible>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[
+              styles.content,
+              { paddingBottom: theme.space.lg + insets.bottom },
+            ]}
+          >
+            <AppText
+              ref={titleRef}
+              variant="title"
+              style={styles.title}
+              accessibilityRole="header"
+              accessible
+            >
               {title}
-            </Text>
+            </AppText>
             {children}
           </ScrollView>
         </View>
@@ -70,23 +89,24 @@ export default function BottomSheet({ visible, title, onClose, busy = false, chi
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((t) => ({
   root: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.45)' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: t.colors.scrim },
   sheet: {
-    backgroundColor: '#fff',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+    backgroundColor: t.colors.surface,
+    borderTopLeftRadius: t.radius.sheet,
+    borderTopRightRadius: t.radius.sheet,
+    boxShadow: t.elevation.sheet,
     maxHeight: '90%',
   },
   handle: {
     alignSelf: 'center',
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#B6BEC9',
-    marginTop: 10,
+    width: t.size.sheetHandleWidth,
+    height: t.size.sheetHandleHeight,
+    borderRadius: t.radius.pill,
+    backgroundColor: t.colors.outlineStrong,
+    marginTop: t.space.sm,
   },
-  content: { padding: 24, paddingBottom: 32 },
-  title: { fontSize: 20, fontWeight: '700', marginBottom: 8 },
-});
+  content: { padding: t.space.lg },
+  title: { marginBottom: t.space.sm },
+}));

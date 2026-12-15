@@ -1,28 +1,32 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useMutation } from '@tanstack/react-query';
-import { type ComponentRef, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { View } from 'react-native';
 
 import { login } from '../api/auth';
 import { ApiError } from '../api/errors';
 import { commonErrorMessage, GENERIC_MESSAGE } from '../api/errorMessages';
 import { loginSchema, type LoginFormValues, toLoginRequest } from '../auth/validation';
+import AppText from '../components/AppText';
 import ErrorBanner from '../components/ErrorBanner';
 import FormScrollView from '../components/FormScrollView';
 import PrimaryButton from '../components/PrimaryButton';
-import TextField from '../components/TextField';
+import SecondaryButton from '../components/SecondaryButton';
+import TextField, { type TextFieldRef } from '../components/TextField';
 import type { AuthStackParamList } from '../navigation/types';
 import { displayAddress } from '../server/address';
 import { useAuthStore } from '../store/authStore';
 import { useServerStore } from '../store/serverStore';
+import { makeStyles } from '../theme/makeStyles';
 
 export const INVALID_CREDENTIALS_MESSAGE = 'Email or password is incorrect';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'Login'>;
 
 export default function LoginScreen({ navigation }: Props) {
+  const styles = useStyles();
   const signIn = useAuthStore((state) => state.signIn);
   const notice = useAuthStore((state) => state.notice);
   const activeServer = useServerStore((state) =>
@@ -30,7 +34,7 @@ export default function LoginScreen({ navigation }: Props) {
   );
   const serverAddress = activeServer ? displayAddress(activeServer.baseUrl) : '';
   const [banner, setBanner] = useState<string | null>(null);
-  const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const passwordRef = useRef<TextFieldRef>(null);
 
   const {
     control,
@@ -73,14 +77,18 @@ export default function LoginScreen({ navigation }: Props) {
 
   return (
     <FormScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.title} accessibilityRole="header">
+      <AppText variant="display" accessibilityRole="header" style={styles.title}>
         Welcome back
-      </Text>
+      </AppText>
       {activeServer ? (
         <View style={styles.server}>
-          <Text style={styles.serverText} accessibilityLabel={`Server ${serverAddress}`}>
+          <AppText
+            variant="label"
+            color="textSecondary"
+            accessibilityLabel={`Server ${serverAddress}`}
+          >
             Server: {serverAddress}
-          </Text>
+          </AppText>
           <PrimaryButton
             title="Change server"
             variant="link"
@@ -143,9 +151,8 @@ export default function LoginScreen({ navigation }: Props) {
 
       <View style={styles.actions}>
         <PrimaryButton title="Sign in" onPress={() => void onSubmit()} loading={submitting} />
-        <PrimaryButton
+        <SecondaryButton
           title="Create an account"
-          variant="link"
           disabled={submitting}
           onPress={() => navigation.navigate('Register')}
         />
@@ -154,10 +161,9 @@ export default function LoginScreen({ navigation }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  content: { padding: 24, flexGrow: 1, justifyContent: 'center' },
-  title: { fontSize: 28, fontWeight: '700', marginBottom: 8 },
-  server: { marginBottom: 16, alignItems: 'flex-start' },
-  serverText: { fontSize: 14, color: '#5F6B7A' },
-  actions: { gap: 8, marginTop: 8 },
-});
+const useStyles = makeStyles((t) => ({
+  content: { padding: t.space.screen, flexGrow: 1, justifyContent: 'center' },
+  title: { marginBottom: t.space.sm },
+  server: { marginBottom: t.space.md, alignItems: 'flex-start' },
+  actions: { gap: t.space.sm, marginTop: t.space.sm },
+}));

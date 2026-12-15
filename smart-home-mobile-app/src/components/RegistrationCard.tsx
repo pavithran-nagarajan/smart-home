@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, StyleSheet, Switch, Text, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, View } from 'react-native';
 
 import { ApiError, NetworkError } from '../api/errors';
 import { commonErrorMessage, NETWORK_MESSAGE } from '../api/errorMessages';
@@ -18,8 +18,13 @@ import {
   REGISTRATION_ON,
   RETRY,
 } from '../members/messages';
+import { makeStyles } from '../theme/makeStyles';
+import { useTheme } from '../theme/ThemeProvider';
+import AppText from './AppText';
+import Card from './Card';
 import ErrorBanner from './ErrorBanner';
 import PrimaryButton from './PrimaryButton';
+import Toggle from './Toggle';
 
 /**
  * The owners' Registration switch (design 002, 8.7). No confirmation: it is not destructive and
@@ -27,6 +32,8 @@ import PrimaryButton from './PrimaryButton';
  * spinner; if the server refuses it moves back and the reason shows in the card.
  */
 export default function RegistrationCard() {
+  const styles = useStyles();
+  const theme = useTheme();
   const queryClient = useQueryClient();
   const registration = useRegistration();
   const [error, setError] = useState<string | null>(null);
@@ -77,28 +84,29 @@ export default function RegistrationCard() {
         : REGISTRATION_OFF;
 
   return (
-    <View style={styles.card} testID="registration-card">
-      <Text style={styles.heading} accessibilityRole="header">
+    <Card testID="registration-card">
+      <AppText variant="cardTitle" accessibilityRole="header">
         {REGISTRATION_HEADING}
-      </Text>
+      </AppText>
       <View style={styles.row}>
-        <Text style={styles.label}>{REGISTRATION_LABEL}</Text>
-        {saving ? <ActivityIndicator style={styles.spinner} color="#1A5FD0" /> : null}
-        <Switch
+        <AppText style={styles.label}>{REGISTRATION_LABEL}</AppText>
+        {saving ? (
+          <ActivityIndicator style={styles.spinner} color={theme.colors.primaryText} />
+        ) : null}
+        <Toggle
           testID="switch-registration"
           value={checked}
           disabled={disabled}
           onValueChange={(value) => void toggle(value)}
           accessibilityLabel={REGISTRATION_LABEL}
-          accessibilityRole="switch"
-          accessibilityState={{ checked, disabled }}
-          trackColor={{ false: '#B6BEC9', true: '#1A5FD0' }}
         />
       </View>
 
       {loadFailed ? (
         <>
-          <Text style={styles.description}>{REGISTRATION_ERROR}</Text>
+          <AppText variant="label" color="textSecondary">
+            {REGISTRATION_ERROR}
+          </AppText>
           <PrimaryButton
             title={RETRY}
             variant="link"
@@ -108,23 +116,22 @@ export default function RegistrationCard() {
           />
         </>
       ) : (
-        <Text style={styles.description}>{description}</Text>
+        <AppText variant="label" color="textSecondary">
+          {description}
+        </AppText>
       )}
       {error ? (
         <View style={styles.error}>
           <ErrorBanner message={error} />
         </View>
       ) : null}
-    </View>
+    </Card>
   );
 }
 
-const styles = StyleSheet.create({
-  card: { backgroundColor: '#F3F5F8', borderRadius: 12, padding: 16, marginBottom: 20 },
-  heading: { fontSize: 18, fontWeight: '600', marginBottom: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: 48 },
-  label: { flex: 1, fontSize: 16 },
-  spinner: { marginRight: 12 },
-  description: { fontSize: 14, color: '#5F6B7A', marginTop: 4, lineHeight: 20 },
-  error: { marginTop: 12 },
-});
+const useStyles = makeStyles((t) => ({
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: t.size.touch },
+  label: { flex: 1 },
+  spinner: { marginRight: t.space.sm },
+  error: { marginTop: t.space.md },
+}));

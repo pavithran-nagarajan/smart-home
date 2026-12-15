@@ -35,7 +35,7 @@ env:
 # Off: Create an account says it is closed.
 - pressKey: Back
 - extendedWaitUntil:
-    visible: 'Welcome, .*'
+    visible: 'Good (morning|afternoon|evening).*'
     timeout: 20000
 - runFlow: subflows/logout.yaml
 - tapOn: 'Create an account'
@@ -62,7 +62,7 @@ env:
     timeout: 20000
 - pressKey: Back
 - extendedWaitUntil:
-    visible: 'Welcome, .*'
+    visible: 'Good (morning|afternoon|evening).*'
     timeout: 20000
 - runFlow: subflows/logout.yaml
 - tapOn: 'Create an account'

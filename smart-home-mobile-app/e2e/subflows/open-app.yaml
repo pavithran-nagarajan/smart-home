@@ -5,5 +5,5 @@ appId: com.smarthome.app
 - runFlow: open-app-raw.yaml
 - runFlow: register-server.yaml
 - extendedWaitUntil:
-    visible: 'Welcome back|Welcome, .*'
+    visible: 'Welcome back|Good (morning|afternoon|evening).*'
     timeout: 60000

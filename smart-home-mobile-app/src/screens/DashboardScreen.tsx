@@ -1,17 +1,23 @@
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, RefreshControl, ScrollView, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { logout } from '../api/auth';
 import { NetworkError } from '../api/errors';
 import { GENERIC_MESSAGE } from '../api/errorMessages';
 import { ME_QUERY_KEY, useMe } from '../api/me';
-import ComingSoonCard from '../components/ComingSoonCard';
+import AppText from '../components/AppText';
 import ErrorBanner from '../components/ErrorBanner';
+import IconButton from '../components/IconButton';
+import ListGroup from '../components/ListGroup';
+import ListRow from '../components/ListRow';
 import NavCard from '../components/NavCard';
-import PrimaryButton from '../components/PrimaryButton';
+import SectionHeader from '../components/SectionHeader';
+import ServerCard, { type ServerStatus } from '../components/ServerCard';
+import Skeleton from '../components/Skeleton';
+import StatusBanner from '../components/StatusBanner';
+import { firstName, greetingFor } from '../home/greeting';
 import {
   ACCOUNT_CAPTION,
   ACCOUNT_TITLE,
@@ -20,16 +26,37 @@ import {
   MEMBERS_TITLE,
   YOUR_HOME,
 } from '../members/messages';
-import type { AppStackParamList } from '../navigation/types';
+import type { HomeTabProps } from '../navigation/types';
 import { displayAddress } from '../server/address';
 import { useAuthStore } from '../store/authStore';
 import { useServerStore } from '../store/serverStore';
+import { makeStyles } from '../theme/makeStyles';
+import { useTheme } from '../theme/ThemeProvider';
+import {
+  CAMERAS_SUBTITLE,
+  CAMERAS_TITLE,
+  DOOR_SENSORS_SUBTITLE,
+  DOOR_SENSORS_TITLE,
+  LOGOUT_LABEL,
+  NO_DEVICES_MESSAGE,
+  NO_DEVICES_TITLE,
+  RECENT_ALERTS_SUBTITLE,
+  RECENT_ALERTS_TITLE,
+  SECURITY,
+  YOUR_HOME_SERVER,
+} from '../ui/messages';
 
 export const OFFLINE_BANNER = "Can't reach your home server";
 
-type Props = NativeStackScreenProps<AppStackParamList, 'Dashboard'>;
+/** Above this font scale the two nav cards stack (design 003, Q9). */
+const STACK_FONT_SCALE = 1.3;
+
+type Props = HomeTabProps<'Home'>;
 
 export default function DashboardScreen({ navigation }: Props) {
+  const styles = useStyles();
+  const theme = useTheme();
+  const { fontScale } = useWindowDimensions();
   const activeServer = useServerStore((state) =>
     state.servers.find((server) => server.id === state.activeServerId),
   );
@@ -78,7 +105,7 @@ export default function DashboardScreen({ navigation }: Props) {
             try {
               await logout();
             } catch {
-              // Ignored on purpose: local state is cleared either way (design section 8).
+              // Ignored on purpose: local state is cleared either way (design 001, section 8).
             }
             // Signing out switches to the Login stack, which unmounts this screen.
             await signOut();
@@ -90,11 +117,24 @@ export default function DashboardScreen({ navigation }: Props) {
 
   const showBanner = isError && !data;
   const bannerMessage = error instanceof NetworkError ? OFFLINE_BANNER : GENERIC_MESSAGE;
-  const homeName = data?.home.name ?? activeServer?.homeName ?? null;
+  const serverTitle = data?.home.name ?? activeServer?.homeName ?? YOUR_HOME_SERVER;
   const serverAddress = activeServer ? displayAddress(activeServer.baseUrl) : null;
+  // Offline only from the app's own /me attempts; an answer from the server (even an error) is
+  // "connected" (design 003, 7.2).
+  const serverStatus: ServerStatus =
+    isError && error instanceof NetworkError
+      ? 'offline'
+      : isPending && !data
+        ? 'checking'
+        : 'connected';
+
+  // Computed on every render, so it follows the clock on refocus and refresh.
+  const greeting = greetingFor(new Date());
+  const name = data ? firstName(data.user.name) : null;
+  const stackCards = fontScale > STACK_FONT_SCALE;
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView edges={['top']} style={styles.safe}>
       <ScrollView
         testID="dashboard-scroll"
         contentContainerStyle={styles.content}
@@ -103,58 +143,62 @@ export default function DashboardScreen({ navigation }: Props) {
             refreshing={refreshing}
             onRefresh={() => void onRefresh()}
             accessibilityLabel="Pull to refresh"
+            colors={[theme.colors.primary]}
+            progressBackgroundColor={theme.colors.surface}
           />
         }
       >
         <View style={styles.header}>
-          <View style={styles.headerText}>
-            {data ? (
-              <>
-                <Text style={styles.welcome} accessibilityRole="header">
-                  Welcome, {data.user.name}
-                </Text>
-                {homeName ? <Text style={styles.home}>{homeName}</Text> : null}
-              </>
-            ) : isPending ? (
-              <View
-                accessible
-                accessibilityLabel="Loading your home"
-                accessibilityState={{ busy: true }}
-              >
-                <View style={[styles.skeleton, styles.skeletonTitle]} />
-                <View style={[styles.skeleton, styles.skeletonSubtitle]} />
-              </View>
-            ) : (
-              <Text style={styles.welcome} accessibilityRole="header">
-                Welcome
-              </Text>
-            )}
-            {serverAddress ? (
-              <Text
-                style={styles.server}
-                accessibilityLabel={`Connected to server ${serverAddress}`}
-              >
-                Server: {serverAddress}
-              </Text>
-            ) : null}
-          </View>
-          <PrimaryButton
-            title="Logout"
-            variant="link"
+          {data ? (
+            <View
+              style={styles.greeting}
+              accessible
+              accessibilityRole="header"
+              accessibilityLabel={`${greeting}, ${name}`}
+            >
+              <AppText color="textSecondary">{`${greeting},`}</AppText>
+              <AppText variant="display">{name}</AppText>
+            </View>
+          ) : isPending ? (
+            <View
+              style={styles.greeting}
+              accessible
+              accessibilityLabel="Loading your home"
+              accessibilityState={{ busy: true }}
+            >
+              <AppText color="textSecondary">{`${greeting},`}</AppText>
+              <Skeleton variant="display" width="40%" />
+            </View>
+          ) : (
+            <View
+              style={styles.greeting}
+              accessible
+              accessibilityRole="header"
+              accessibilityLabel={greeting}
+            >
+              <AppText color="textSecondary">{greeting}</AppText>
+            </View>
+          )}
+          <IconButton
+            variant="tonal"
+            icon="logout"
+            accessibilityLabel={LOGOUT_LABEL}
+            testID="button-logout"
             onPress={confirmLogout}
             loading={loggingOut}
-            accessibilityLabel="Logout"
           />
         </View>
 
-        <View style={styles.switchRow}>
-          <PrimaryButton
-            title="Switch server"
-            variant="link"
-            onPress={() => navigation.navigate('SwitchServer')}
-            testID="button-switch-server"
-          />
-        </View>
+        {serverAddress ? (
+          <View style={styles.block}>
+            <ServerCard
+              title={serverTitle}
+              address={serverAddress}
+              status={serverStatus}
+              onSwitch={() => navigation.navigate('SwitchServer')}
+            />
+          </View>
+        ) : null}
 
         {showBanner ? (
           <ErrorBanner
@@ -164,53 +208,76 @@ export default function DashboardScreen({ navigation }: Props) {
           />
         ) : null}
 
+        <View style={styles.block}>
+          <StatusBanner tone="neutral" title={NO_DEVICES_TITLE} message={NO_DEVICES_MESSAGE} />
+        </View>
+
         {data || isError ? (
           <>
-            <Text style={styles.sectionHeading} accessibilityRole="header">
-              {YOUR_HOME}
-            </Text>
-            {data?.home.role === 'owner' ? (
+            <SectionHeader title={YOUR_HOME} />
+            <View style={stackCards ? styles.cardsColumn : styles.cardsRow}>
+              {data?.home.role === 'owner' ? (
+                <NavCard
+                  title={MEMBERS_TITLE}
+                  caption={MEMBERS_CAPTION}
+                  icon="group"
+                  accessibilityHint={MEMBERS_HINT}
+                  onPress={() => navigation.navigate('Members')}
+                  testID="card-members"
+                  style={stackCards ? styles.stackedCard : undefined}
+                />
+              ) : null}
               <NavCard
-                title={MEMBERS_TITLE}
-                caption={MEMBERS_CAPTION}
-                accessibilityHint={MEMBERS_HINT}
-                onPress={() => navigation.navigate('Members')}
-                testID="card-members"
+                title={ACCOUNT_TITLE}
+                caption={ACCOUNT_CAPTION}
+                icon="person"
+                onPress={() => navigation.navigate('Account')}
+                testID="card-account"
+                style={stackCards ? styles.stackedCard : undefined}
               />
-            ) : null}
-            <NavCard
-              title={ACCOUNT_TITLE}
-              caption={ACCOUNT_CAPTION}
-              onPress={() => navigation.navigate('Account')}
-              testID="card-account"
-            />
+            </View>
           </>
         ) : null}
 
-        <ComingSoonCard title="Cameras" />
-        <ComingSoonCard title="Door sensors" />
-        <ComingSoonCard title="Recent alerts" />
+        <SectionHeader title={SECURITY} />
+        <ListGroup>
+          <ListRow
+            icon="videocam"
+            title={CAMERAS_TITLE}
+            subtitle={CAMERAS_SUBTITLE}
+            trailing="soon"
+          />
+          <ListRow
+            icon="sensor_door"
+            title={DOOR_SENSORS_TITLE}
+            subtitle={DOOR_SENSORS_SUBTITLE}
+            trailing="soon"
+          />
+          <ListRow
+            icon="notifications"
+            title={RECENT_ALERTS_TITLE}
+            subtitle={RECENT_ALERTS_SUBTITLE}
+            trailing="soon"
+          />
+        </ListGroup>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#fff' },
-  content: { padding: 24 },
+const useStyles = makeStyles((t) => ({
+  safe: { flex: 1, backgroundColor: t.colors.background },
+  content: { padding: t.space.screen, paddingBottom: t.space.screen + t.space.lg },
   header: {
+    minHeight: t.size.row,
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    marginBottom: 20,
+    marginBottom: t.space.md,
   },
-  headerText: { flex: 1, marginRight: 12 },
-  welcome: { fontSize: 24, fontWeight: '700' },
-  home: { fontSize: 16, color: '#5F6B7A', marginTop: 4 },
-  server: { fontSize: 13, color: '#5F6B7A', marginTop: 4 },
-  sectionHeading: { fontSize: 18, fontWeight: '700', marginTop: 4, marginBottom: 12 },
-  switchRow: { alignItems: 'flex-start', marginBottom: 12 },
-  skeleton: { backgroundColor: '#E3E7ED', borderRadius: 6 },
-  skeletonTitle: { height: 28, width: '70%', marginBottom: 8 },
-  skeletonSubtitle: { height: 18, width: '45%' },
-});
+  greeting: { flex: 1, marginRight: t.space.md },
+  block: { marginBottom: t.space.cardGap },
+  cardsRow: { flexDirection: 'row', gap: t.space.cardGap },
+  stackedCard: { flex: 0, alignSelf: 'stretch' },
+  cardsColumn: { flexDirection: 'column', gap: t.space.cardGap },
+}));

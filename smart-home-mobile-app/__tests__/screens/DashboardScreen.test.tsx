@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { Alert, type AlertButton } from 'react-native';
+import { Alert, Dimensions, type AlertButton } from 'react-native';
 
 import { ME_QUERY_KEY } from '../../src/api/me';
 import { queryClient } from '../../src/api/queryClient';
@@ -37,6 +37,7 @@ const AUTH: AuthOut = {
 };
 
 const fetchMock = jest.fn();
+const GREETING_ASHA = /^Good (morning|afternoon|evening), Asha$/;
 
 /** Like the real navigator: the Dashboard is unmounted as soon as the user is signed out. */
 const navigate = jest.fn();
@@ -101,7 +102,7 @@ describe('DashboardScreen server line and Switch server', () => {
     });
     queryClient.setQueryData(ME_QUERY_KEY, ME);
     await renderWithProviders(<Harness />);
-    expect(screen.getByText('Server: http://192.168.1.20:8000')).toBeOnTheScreen();
+    expect(screen.getByText('Connected · http://192.168.1.20:8000')).toBeOnTheScreen();
     expect(screen.getByLabelText('Connected to server http://192.168.1.20:8000')).toBeOnTheScreen();
   });
 
@@ -120,7 +121,7 @@ describe('DashboardScreen server line and Switch server', () => {
     });
     queryClient.setQueryData(ME_QUERY_KEY, ME);
     await renderWithProviders(<Harness />);
-    expect(screen.getByText('Server: home.example.com')).toBeOnTheScreen();
+    expect(screen.getByText('Connected · home.example.com')).toBeOnTheScreen();
   });
 
   it('falls back to the cached home name when /me has none', async () => {
@@ -136,9 +137,10 @@ describe('DashboardScreen server line and Switch server', () => {
     useAuthStore.setState({ status: 'signedIn', token: 't', tokenServerId: TEST_SERVER_ID });
     queryClient.setQueryData(ME_QUERY_KEY, { ...ME, home: { ...ME.home, name: null } });
     await renderWithProviders(<Harness />);
-    expect(screen.getByText('Welcome, Asha Rao')).toBeOnTheScreen();
+    expect(screen.getByLabelText(GREETING_ASHA)).toBeOnTheScreen();
     expect(screen.queryByText("Asha's Home")).toBeNull();
     expect(screen.queryByText('Cached Home')).toBeNull();
+    expect(screen.getByText('Your home server')).toBeOnTheScreen();
   });
 
   it('Switch server opens the SwitchServer page', async () => {
@@ -150,15 +152,15 @@ describe('DashboardScreen server line and Switch server', () => {
 });
 
 describe('DashboardScreen', () => {
-  it('shows the welcome line, home name and three Coming soon cards from seeded data', async () => {
+  it('shows the greeting, home name and three Soon rows from seeded data', async () => {
     queryClient.setQueryData(ME_QUERY_KEY, ME);
     await renderWithProviders(<Harness />);
-    expect(screen.getByText('Welcome, Asha Rao')).toBeOnTheScreen();
+    expect(screen.getByLabelText(GREETING_ASHA)).toBeOnTheScreen();
     expect(screen.getByText("Asha's Home")).toBeOnTheScreen();
     expect(screen.getByText('Cameras')).toBeOnTheScreen();
     expect(screen.getByText('Door sensors')).toBeOnTheScreen();
     expect(screen.getByText('Recent alerts')).toBeOnTheScreen();
-    expect(screen.getAllByText('Coming soon')).toHaveLength(3);
+    expect(screen.getAllByText('Soon')).toHaveLength(3);
     expect(screen.getByRole('button', { name: 'Logout' })).toBeOnTheScreen();
     expect(fetchMock).not.toHaveBeenCalled(); // fresh seeded data, no refetch
   });
@@ -168,11 +170,11 @@ describe('DashboardScreen', () => {
     fetchMock.mockReturnValue(new Promise((r) => (resolve = r)));
     await renderWithProviders(<Harness />);
     expect(screen.getByLabelText('Loading your home')).toBeOnTheScreen();
-    expect(screen.queryByText(/Welcome, /)).toBeNull();
-    expect(screen.getAllByText('Coming soon')).toHaveLength(3);
+    expect(screen.queryByLabelText(GREETING_ASHA)).toBeNull();
+    expect(screen.getAllByText('Soon')).toHaveLength(3);
 
     await act(async () => resolve(apiResponse(200, ME)));
-    expect(await screen.findByText('Welcome, Asha Rao')).toBeOnTheScreen();
+    expect(await screen.findByLabelText(GREETING_ASHA)).toBeOnTheScreen();
     expect(screen.queryByLabelText('Loading your home')).toBeNull();
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('https://api.test.example/api/v1/me');
@@ -183,19 +185,19 @@ describe('DashboardScreen', () => {
     fetchMock.mockRejectedValueOnce(new TypeError('Network request failed'));
     await renderWithProviders(<Harness />);
     expect(await screen.findByText("Can't reach your home server")).toBeOnTheScreen();
-    expect(screen.getAllByText('Coming soon')).toHaveLength(3);
+    expect(screen.getAllByText('Soon')).toHaveLength(3);
     expect(useAuthStore.getState().status).toBe('signedIn');
 
     fetchMock.mockResolvedValueOnce(apiResponse(200, ME));
     await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('Welcome, Asha Rao')).toBeOnTheScreen();
+    expect(await screen.findByLabelText(GREETING_ASHA)).toBeOnTheScreen();
     expect(screen.queryByText("Can't reach your home server")).toBeNull();
   });
 
   it('keeps showing cached data if a refetch fails', async () => {
     queryClient.setQueryData(ME_QUERY_KEY, ME);
     await renderWithProviders(<Harness />);
-    expect(screen.getByText('Welcome, Asha Rao')).toBeOnTheScreen();
+    expect(screen.getByLabelText(GREETING_ASHA)).toBeOnTheScreen();
     expect(screen.queryByText("Can't reach your home server")).toBeNull();
   });
 
@@ -350,5 +352,175 @@ describe('DashboardScreen refresh', () => {
     await unmount();
     expect(listeners.focus ?? []).toHaveLength(0);
     expect(listeners.blur ?? []).toHaveLength(0);
+  });
+});
+
+describe('DashboardScreen Home layout (design 003, 7.2)', () => {
+  // Only the clock is faked: waitFor and the query client keep using the real timers.
+  const REAL_TIMERS = [
+    'nextTick',
+    'setImmediate',
+    'clearImmediate',
+    'setInterval',
+    'clearInterval',
+    'setTimeout',
+    'clearTimeout',
+    'performance',
+    'queueMicrotask',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+    'requestIdleCallback',
+    'cancelIdleCallback',
+    'hrtime',
+  ] as const;
+  afterEach(() => jest.useRealTimers());
+
+  function at(hour: number) {
+    jest.useFakeTimers({ now: new Date(2026, 11, 15, hour, 0, 0), doNotFake: [...REAL_TIMERS] });
+  }
+
+  it.each([
+    [4, 'Good evening'],
+    [5, 'Good morning'],
+    [12, 'Good afternoon'],
+    [17, 'Good evening'],
+  ])('at %i:00 the header reads "%s, Asha"', async (hour, greeting) => {
+    at(hour);
+    queryClient.setQueryData(ME_QUERY_KEY, ME);
+    await renderWithProviders(<Harness />);
+    const header = screen.getByRole('header', { name: `${greeting}, Asha` });
+    expect(header).toBeOnTheScreen();
+    expect(screen.getByText(`${greeting},`)).toBeOnTheScreen();
+    expect(screen.getByText('Asha')).toBeOnTheScreen();
+  });
+
+  it('shows only the greeting, without a comma, when /me failed with no data', async () => {
+    at(20);
+    fetchMock.mockRejectedValue(new TypeError('Network request failed'));
+    await renderWithProviders(<Harness />);
+    expect(await screen.findByRole('header', { name: 'Good evening' })).toBeOnTheScreen();
+    expect(screen.queryByText('Good evening,')).toBeNull();
+  });
+
+  it('shows the greeting line with a skeleton while /me is loading', async () => {
+    at(9);
+    fetchMock.mockReturnValue(new Promise(() => undefined));
+    await renderWithProviders(<Harness />);
+    const loading = screen.getByLabelText('Loading your home');
+    expect(loading.props.accessibilityState).toMatchObject({ busy: true });
+    expect(screen.getByText('Good morning,')).toBeOnTheScreen();
+  });
+
+  it('the logout icon button keeps its label and testID', async () => {
+    queryClient.setQueryData(ME_QUERY_KEY, ME);
+    await renderWithProviders(<Harness />);
+    const button = screen.getByRole('button', { name: 'Logout' });
+    expect(button.props.testID).toBe('button-logout');
+  });
+
+  it('shows the neutral status banner and never claims the home is secure', async () => {
+    queryClient.setQueryData(ME_QUERY_KEY, ME);
+    await renderWithProviders(<Harness />);
+    const banner = screen.getByTestId('status-banner');
+    expect(banner.props.accessibilityLabel).toBe(
+      'No devices yet. Add cameras and sensors to monitor your home.',
+    );
+    expect(screen.queryByText('Home is secure')).toBeNull();
+  });
+
+  it('shows three static Soon rows with their labels', async () => {
+    queryClient.setQueryData(ME_QUERY_KEY, ME);
+    await renderWithProviders(<Harness />);
+    expect(screen.getByText('Security')).toBeOnTheScreen();
+    expect(
+      screen.getByLabelText('Cameras, Live view and recordings, coming soon'),
+    ).toBeOnTheScreen();
+    expect(
+      screen.getByLabelText('Door sensors, Open and close status, coming soon'),
+    ).toBeOnTheScreen();
+    expect(
+      screen.getByLabelText('Recent alerts, Activity from your devices, coming soon'),
+    ).toBeOnTheScreen();
+    expect(screen.getAllByRole('button').map((b) => b.props.testID)).not.toContain(undefined);
+  });
+
+  const withFontScale = (fontScale: number) =>
+    Dimensions.set({ window: { ...Dimensions.get('window'), fontScale } });
+  afterEach(() => act(async () => withFontScale(2))); // the Jest default
+
+  it('the nav cards share a row for an owner at normal font size', async () => {
+    withFontScale(1.3);
+    queryClient.setQueryData(ME_QUERY_KEY, ME);
+    await renderWithProviders(<Harness />);
+    const row = screen.getByTestId('card-members').parent;
+    expect(row).toHaveStyle({ flexDirection: 'row' });
+    expect(screen.getByTestId('card-account').parent).toBe(row);
+  });
+
+  it('the nav cards stack above a font scale of 1.3', async () => {
+    withFontScale(1.31);
+    queryClient.setQueryData(ME_QUERY_KEY, ME);
+    await renderWithProviders(<Harness />);
+    expect(screen.getByTestId('card-members').parent).toHaveStyle({ flexDirection: 'column' });
+  });
+
+  it('a member has a single, full-width Account card', async () => {
+    withFontScale(1);
+    queryClient.setQueryData(ME_QUERY_KEY, MEMBER_ME);
+    await renderWithProviders(<Harness />);
+    expect(screen.getByTestId('card-account')).toHaveStyle({ flex: 1 });
+    expect(screen.queryByTestId('card-members')).toBeNull();
+  });
+});
+
+describe('DashboardScreen server card status (design 003, 7.2)', () => {
+  const status = () => screen.getByTestId('server-card');
+
+  it('is connected when /me succeeded', async () => {
+    queryClient.setQueryData(ME_QUERY_KEY, ME);
+    await renderWithProviders(<Harness />);
+    expect(status()).toHaveTextContent('Connected', { exact: false });
+    expect(screen.getByText("Asha's Home")).toBeOnTheScreen();
+  });
+
+  it('is checking while /me is pending without data', async () => {
+    fetchMock.mockReturnValue(new Promise(() => undefined));
+    await renderWithProviders(<Harness />);
+    expect(status()).toHaveTextContent('Checking', { exact: false });
+    expect(screen.getByLabelText(/^Checking server /)).toBeOnTheScreen();
+  });
+
+  it('is offline when /me hits a network error, even with cached data', async () => {
+    queryClient.setQueryData(ME_QUERY_KEY, ME, { updatedAt: 0 });
+    fetchMock.mockRejectedValue(new TypeError('Network request failed'));
+    await renderWithProviders(<Harness />);
+    await act(async () => {
+      screen.getByTestId('dashboard-scroll').props.refreshControl.props.onRefresh();
+    });
+    await waitFor(() => expect(status()).toHaveTextContent('Offline', { exact: false }));
+    expect(screen.getByLabelText(/^Offline\. Can't reach server /)).toBeOnTheScreen();
+    // The cached data is still shown and there is no banner (the banner is for "no data").
+    expect(screen.getByLabelText(GREETING_ASHA)).toBeOnTheScreen();
+    expect(screen.queryByText("Can't reach your home server")).toBeNull();
+  });
+
+  it('is offline with the banner when there is no data, and connected again after Retry', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Network request failed'));
+    await renderWithProviders(<Harness />);
+    expect(await screen.findByText("Can't reach your home server")).toBeOnTheScreen();
+    expect(status()).toHaveTextContent('Offline', { exact: false });
+
+    fetchMock.mockResolvedValueOnce(apiResponse(200, ME));
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(status()).toHaveTextContent('Connected', { exact: false }));
+  });
+
+  it('is connected when the server answered with an error', async () => {
+    fetchMock.mockResolvedValue(
+      apiResponse(500, { error: { code: 'server_error', message: 'Something went wrong.' } }),
+    );
+    await renderWithProviders(<Harness />);
+    await waitFor(() => expect(screen.queryByLabelText('Loading your home')).toBeNull());
+    expect(status()).toHaveTextContent('Connected', { exact: false });
   });
 });

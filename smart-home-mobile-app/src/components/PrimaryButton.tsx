@@ -1,4 +1,9 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
+import { ActivityIndicator, Pressable } from 'react-native';
+
+import { makeStyles } from '../theme/makeStyles';
+import { useTheme } from '../theme/ThemeProvider';
+import AppText, { type TextColor } from './AppText';
+import { kebab } from './kebab';
 
 interface Props {
   title: string;
@@ -24,49 +29,70 @@ export default function PrimaryButton({
   accessibilityLabel,
   testID,
 }: Props) {
+  const theme = useTheme();
+  const styles = useStyles();
   const inactive = disabled || loading;
   const isLink = variant === 'link' || variant === 'dangerLink';
   const isDanger = variant === 'danger' || variant === 'dangerLink';
+  const textColor: TextColor = isLink
+    ? isDanger
+      ? 'alertText'
+      : 'primaryText'
+    : isDanger
+      ? 'onAlertFill'
+      : 'onPrimaryFill';
+  const fill = isDanger ? theme.colors.alertFill : theme.colors.primaryFill;
+  const fillPressed = isDanger ? theme.colors.alertFillPressed : theme.colors.primaryFillPressed;
+
   return (
     <Pressable
-      testID={
-        testID ??
-        `button-${title
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-|-$/g, '')}`
-      }
+      testID={testID ?? `button-${kebab(title)}`}
       onPress={inactive ? undefined : onPress}
       disabled={inactive}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityState={{ disabled: inactive, busy: loading }}
-      style={[
+      style={({ pressed }) => [
         styles.base,
-        isLink ? styles.link : isDanger ? styles.danger : styles.primary,
+        isLink ? styles.link : styles.filled,
+        !isLink && { backgroundColor: pressed ? fillPressed : fill },
+        isLink && pressed && styles.linkPressed,
         inactive && styles.inactive,
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={isLink ? (isDanger ? '#B3261E' : '#1A5FD0') : '#fff'} />
+        <ActivityIndicator
+          color={
+            isLink
+              ? isDanger
+                ? theme.colors.alertText
+                : theme.colors.primaryText
+              : isDanger
+                ? theme.colors.onAlertFill
+                : theme.colors.onPrimaryFill
+          }
+        />
       ) : (
-        <Text
-          style={isLink ? (isDanger ? styles.dangerLinkText : styles.linkText) : styles.primaryText}
-        >
+        <AppText variant="bodyStrong" color={textColor}>
           {title}
-        </Text>
+        </AppText>
       )}
     </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
-  base: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
-  primary: { backgroundColor: '#1A5FD0', paddingHorizontal: 16 },
-  danger: { backgroundColor: '#B3261E', paddingHorizontal: 16 },
-  link: { backgroundColor: 'transparent' },
-  inactive: { opacity: 0.6 },
-  primaryText: { color: '#fff', fontSize: 16, fontWeight: '600' },
-  linkText: { color: '#1A5FD0', fontSize: 16, fontWeight: '600' },
-  dangerLinkText: { color: '#B3261E', fontSize: 16, fontWeight: '600' },
-});
+const useStyles = makeStyles((t) => ({
+  base: {
+    minHeight: t.size.touch,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filled: {
+    alignSelf: 'stretch',
+    borderRadius: t.radius.button,
+    paddingHorizontal: t.space.lg,
+  },
+  link: { alignSelf: 'flex-start', minWidth: t.size.touch, backgroundColor: 'transparent' },
+  linkPressed: { opacity: t.opacity.pressed },
+  inactive: { opacity: t.opacity.disabled },
+}));

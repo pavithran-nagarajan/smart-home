@@ -1,15 +1,33 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
+
+import { makeStyles } from '../theme/makeStyles';
+import AppText from './AppText';
+import Card from './Card';
+import Icon, { type IconName } from './Icon';
+import IconTile from './IconTile';
 
 interface Props {
   title: string;
   caption: string;
+  icon: IconName;
   onPress: () => void;
   accessibilityHint?: string;
   testID?: string;
+  /** Layout only (for example `flex: 0` when the cards are stacked). */
+  style?: StyleProp<ViewStyle>;
 }
 
-/** A pressable card that opens another screen. Same look as ComingSoonCard, plus a chevron. */
-export default function NavCard({ title, caption, onPress, accessibilityHint, testID }: Props) {
+/** A pressable card that opens another screen: icon tile, chevron, title and caption. */
+export default function NavCard({
+  title,
+  caption,
+  icon,
+  onPress,
+  accessibilityHint,
+  testID,
+  style,
+}: Props) {
+  const styles = useStyles();
   return (
     <Pressable
       testID={testID}
@@ -17,32 +35,29 @@ export default function NavCard({ title, caption, onPress, accessibilityHint, te
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityHint={accessibilityHint}
-      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+      style={[styles.pressable, style]}
     >
-      <View style={styles.text}>
-        <Text style={styles.title}>{title}</Text>
-        <Text style={styles.caption}>{caption}</Text>
-      </View>
-      <Text style={styles.chevron} importantForAccessibility="no" accessibilityElementsHidden>
-        ›
-      </Text>
+      {({ pressed }) => (
+        <Card pressed={pressed} style={styles.card}>
+          <View style={styles.top}>
+            <IconTile icon={icon} tone="primary" />
+            <Icon name="chevron_right" color="textSecondary" />
+          </View>
+          <AppText variant="cardTitle" style={styles.title}>
+            {title}
+          </AppText>
+          <AppText variant="label" color="textSecondary">
+            {caption}
+          </AppText>
+        </Card>
+      )}
     </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    minHeight: 64,
-    backgroundColor: '#F3F5F8',
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  pressed: { backgroundColor: '#E3E7ED' },
-  text: { flex: 1 },
-  title: { fontSize: 18, fontWeight: '600', marginBottom: 4 },
-  caption: { fontSize: 14, color: '#5F6B7A' },
-  chevron: { fontSize: 28, color: '#5F6B7A', marginLeft: 12 },
-});
+const useStyles = makeStyles((t) => ({
+  pressable: { flex: 1, minHeight: t.size.navCardMin },
+  card: { flex: 1 },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  title: { marginTop: t.space.md },
+}));

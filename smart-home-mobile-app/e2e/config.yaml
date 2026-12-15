@@ -17,6 +17,7 @@ executionOrder:
     - login-wrong-password
     - register-duplicate
     - register-phone
+    - theme-and-tabs
     - switch-server
     - members-promote
     - members-delete

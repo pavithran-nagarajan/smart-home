@@ -14,5 +14,5 @@ appId: com.smarthome.app
 - tapOn:
     id: 'button-create-account'
 - extendedWaitUntil:
-    visible: 'Welcome, ${NAME}'
+    visible: "Good (morning|afternoon|evening), ${NAME.split(' ')[0]}"
     timeout: 20000

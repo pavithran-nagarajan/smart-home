@@ -62,5 +62,5 @@ env:
 - tapOn:
     id: 'button-create-account'
 - extendedWaitUntil:
-    visible: 'Welcome, E2E Tester'
+    visible: 'Good (morning|afternoon|evening), E2E'
     timeout: 20000

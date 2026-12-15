@@ -8,6 +8,6 @@ appId: com.smarthome.app
 - runFlow: open-app.yaml
 - runFlow:
     when:
-      visible: 'Welcome, .*'
+      visible: 'Good (morning|afternoon|evening).*'
     file: logout.yaml
 - assertVisible: 'Welcome back'

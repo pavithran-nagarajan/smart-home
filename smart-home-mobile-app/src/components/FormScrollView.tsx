@@ -17,11 +17,14 @@ import {
   type NativeSyntheticEvent,
   ScrollView,
   type StyleProp,
-  StyleSheet,
   TextInput,
   View,
   type ViewStyle,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { makeStyles } from '../theme/makeStyles';
+import { useTheme } from '../theme/ThemeProvider';
 
 /**
  * Space kept below the focused input when it is scrolled above the keyboard.
@@ -55,6 +58,9 @@ interface Props {
  *   the focused input is scrolled up so FOCUSED_FIELD_GAP stays clear below it.
  */
 export default function FormScrollView({ children, contentContainerStyle }: Props) {
+  const styles = useStyles();
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const contentRef = useRef<ComponentRef<typeof View>>(null);
@@ -140,7 +146,7 @@ export default function FormScrollView({ children, contentContainerStyle }: Prop
         onLayout={onLayout}
         onScroll={onScroll}
         scrollEventThrottle={16}
-        contentContainerStyle={styles.grow}
+        contentContainerStyle={[styles.grow, { paddingBottom: insets.bottom + theme.space.lg }]}
       >
         <View ref={contentRef} style={[styles.grow, contentContainerStyle]} collapsable={false}>
           <FocusedFieldContext.Provider value={context}>{children}</FocusedFieldContext.Provider>
@@ -150,7 +156,7 @@ export default function FormScrollView({ children, contentContainerStyle }: Prop
   );
 }
 
-const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: '#fff' },
+const useStyles = makeStyles((t) => ({
+  flex: { flex: 1, backgroundColor: t.colors.background },
   grow: { flexGrow: 1 },
-});
+}));

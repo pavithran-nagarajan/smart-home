@@ -46,7 +46,7 @@ env:
 # And they cannot sign in again.
 - pressKey: Back
 - extendedWaitUntil:
-    visible: 'Welcome, .*'
+    visible: 'Good (morning|afternoon|evening).*'
     timeout: 20000
 - runFlow: subflows/logout.yaml
 - tapOn:

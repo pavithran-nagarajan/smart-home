@@ -7,10 +7,9 @@ import {
   Alert,
   RefreshControl,
   ScrollView,
-  StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError, NetworkError } from '../api/errors';
 import { commonErrorMessage, GENERIC_MESSAGE, NETWORK_MESSAGE } from '../api/errorMessages';
@@ -18,10 +17,14 @@ import { changeRole, deleteMember, MEMBERS_QUERY_KEY, useMembers } from '../api/
 import { ME_QUERY_KEY, useMe } from '../api/me';
 import { useRegistration } from '../api/registration';
 import type { MemberOut } from '../api/types';
+import AppText from '../components/AppText';
+import Card from '../components/Card';
 import ErrorBanner from '../components/ErrorBanner';
 import PrimaryButton from '../components/PrimaryButton';
 import RegistrationCard from '../components/RegistrationCard';
 import RoleBadge from '../components/RoleBadge';
+import SectionHeader from '../components/SectionHeader';
+import Skeleton from '../components/Skeleton';
 import {
   ACTION_DELETE,
   ACTION_MAKE_OWNER,
@@ -56,6 +59,8 @@ import {
   RETRY,
 } from '../members/messages';
 import type { AppStackParamList } from '../navigation/types';
+import { makeStyles } from '../theme/makeStyles';
+import { useTheme } from '../theme/ThemeProvider';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'Members'>;
 
@@ -73,6 +78,9 @@ const REFUSAL_CODES = new Set([
 ]);
 
 export default function MembersScreen({ navigation }: Props) {
+  const styles = useStyles();
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const { data: me, refetch: refetchMe } = useMe();
   const members = useMembers();
@@ -207,9 +215,16 @@ export default function MembersScreen({ navigation }: Props) {
     <ScrollView
       testID="screen-members"
       style={styles.screen}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + theme.space.lg }]}
       keyboardShouldPersistTaps="handled"
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => void onRefresh()}
+          colors={[theme.colors.primary]}
+          progressBackgroundColor={theme.colors.surface}
+        />
+      }
     >
       <RegistrationCard />
 
@@ -229,13 +244,11 @@ export default function MembersScreen({ navigation }: Props) {
         />
       ) : null}
 
-      {loading ? <Skeleton /> : null}
+      {loading ? <MembersSkeleton /> : null}
 
       {list ? (
         <>
-          <Text style={styles.heading} accessibilityRole="header">
-            {peopleHeading(list.length)}
-          </Text>
+          <SectionHeader title={peopleHeading(list.length)} />
           {list.map((member) => (
             <MemberCard
               key={member.user_id}
@@ -248,7 +261,9 @@ export default function MembersScreen({ navigation }: Props) {
             />
           ))}
           {list.length === 1 && list[0]?.is_you ? (
-            <Text style={styles.hint}>{HINT_ONLY_YOU}</Text>
+            <AppText variant="label" color="textSecondary">
+              {HINT_ONLY_YOU}
+            </AppText>
           ) : null}
         </>
       ) : null}
@@ -268,6 +283,8 @@ interface CardProps {
 }
 
 function MemberCard({ member, busy, working, onPromote, onStepDown, onDelete }: CardProps) {
+  const styles = useStyles();
+  const theme = useTheme();
   const { user_id: id, name, role, is_you: isYou, actions } = member;
   const roleLabel = role === 'owner' ? 'Owner' : 'Member';
   const caption =
@@ -278,22 +295,26 @@ function MemberCard({ member, busy, working, onPromote, onStepDown, onDelete }: 
         : null;
 
   return (
-    <View testID={`member-${id}`} style={styles.card}>
+    <Card testID={`member-${id}`} style={styles.card}>
       <View
         style={styles.nameRow}
         accessible
         accessibilityLabel={`${name}, ${roleLabel}${isYou ? ', you' : ''}`}
       >
-        <Text style={styles.name}>{name}</Text>
+        <AppText variant="cardTitle" style={styles.name}>
+          {name}
+        </AppText>
         {isYou ? <RoleBadge kind="you" /> : null}
         <View style={styles.spacer} />
         <RoleBadge kind={role} testID={`member-role-${id}`} />
       </View>
-      <Text style={styles.email}>{member.email}</Text>
+      <AppText variant="label" color="textSecondary">
+        {member.email}
+      </AppText>
 
       {working ? (
         <View style={styles.working} accessible accessibilityState={{ busy: true }}>
-          <ActivityIndicator color="#1A5FD0" />
+          <ActivityIndicator color={theme.colors.primaryText} />
         </View>
       ) : actions.length > 0 ? (
         <View style={styles.actions}>
@@ -329,38 +350,38 @@ function MemberCard({ member, busy, working, onPromote, onStepDown, onDelete }: 
           ) : null}
         </View>
       ) : null}
-      {caption && !working ? <Text style={styles.caption}>{caption}</Text> : null}
-    </View>
+      {caption && !working ? (
+        <AppText variant="label" color="textSecondary">
+          {caption}
+        </AppText>
+      ) : null}
+    </Card>
   );
 }
 
-function Skeleton() {
+function MembersSkeleton() {
+  const styles = useStyles();
   return (
     <View accessible accessibilityLabel={MEMBERS_LOADING_LABEL} accessibilityState={{ busy: true }}>
       {[0, 1, 2].map((i) => (
-        <View key={i} style={styles.card}>
-          <View style={[styles.bar, styles.barName]} />
-          <View style={[styles.bar, styles.barEmail]} />
-        </View>
+        <Card key={i} style={styles.card}>
+          <Skeleton variant="cardTitle" width="55%" />
+          <View style={styles.skeletonGap} />
+          <Skeleton variant="label" width="40%" />
+        </Card>
       ))}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#fff' },
-  content: { padding: 24, paddingBottom: 40 },
-  heading: { fontSize: 18, fontWeight: '700', marginTop: 8, marginBottom: 12 },
-  card: { backgroundColor: '#F3F5F8', borderRadius: 12, padding: 16, marginBottom: 12 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  name: { fontSize: 17, fontWeight: '600', flexShrink: 1 },
+const useStyles = makeStyles((t) => ({
+  screen: { flex: 1, backgroundColor: t.colors.background },
+  content: { padding: t.space.screen },
+  card: { marginBottom: t.space.cardGap, gap: t.space.xs },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
+  name: { flexShrink: 1 },
   spacer: { flex: 1 },
-  email: { fontSize: 14, color: '#5F6B7A', marginTop: 4 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20, marginTop: 8 },
-  working: { minHeight: 48, justifyContent: 'center', alignItems: 'flex-start', marginTop: 8 },
-  caption: { fontSize: 14, color: '#5F6B7A', marginTop: 10 },
-  hint: { fontSize: 14, color: '#5F6B7A', marginTop: 4, lineHeight: 20 },
-  bar: { backgroundColor: '#E3E7ED', borderRadius: 6 },
-  barName: { height: 20, width: '55%', marginBottom: 10 },
-  barEmail: { height: 14, width: '40%' },
-});
+  actions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: t.space.lg },
+  working: { minHeight: t.size.touch, justifyContent: 'center', alignItems: 'flex-start' },
+  skeletonGap: { height: t.space.sm },
+}));

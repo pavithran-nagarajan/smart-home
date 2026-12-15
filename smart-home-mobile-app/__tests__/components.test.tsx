@@ -1,12 +1,16 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
-import ComingSoonCard from '../src/components/ComingSoonCard';
 import CountryCodeSelect from '../src/components/CountryCodeSelect';
 import BottomSheet from '../src/components/BottomSheet';
 import ErrorBanner from '../src/components/ErrorBanner';
+import ListRow from '../src/components/ListRow';
 import NavCard from '../src/components/NavCard';
 import PrimaryButton from '../src/components/PrimaryButton';
+import SecondaryButton from '../src/components/SecondaryButton';
+import { ICON_GLYPHS } from '../src/theme/iconGlyphs';
+import { DARK_THEME, LIGHT_THEME } from '../src/theme/theme';
+import { ThemeProvider } from '../src/theme/ThemeProvider';
 import RoleBadge from '../src/components/RoleBadge';
 import TextField from '../src/components/TextField';
 
@@ -168,12 +172,21 @@ describe('ErrorBanner', () => {
   });
 });
 
-describe('ComingSoonCard', () => {
-  it('shows the title and caption with an accessibility label', async () => {
-    await render(<ComingSoonCard title="Cameras" />);
+describe('ListRow (replaces ComingSoonCard)', () => {
+  it('shows the title and a Soon pill with an accessibility label', async () => {
+    await render(
+      <ListRow
+        title="Cameras"
+        subtitle="Live view and recordings"
+        trailing="soon"
+        icon="videocam"
+      />,
+    );
     expect(screen.getByText('Cameras')).toBeOnTheScreen();
-    expect(screen.getByText('Coming soon')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Cameras, coming soon')).toBeOnTheScreen();
+    expect(screen.getByText('Soon')).toBeOnTheScreen();
+    expect(
+      screen.getByLabelText('Cameras, Live view and recordings, coming soon'),
+    ).toBeOnTheScreen();
   });
 });
 
@@ -192,14 +205,16 @@ describe('PrimaryButton danger variants', () => {
 
   it('danger is a red filled button with white text', async () => {
     await render(<PrimaryButton title="Delete" variant="danger" onPress={() => undefined} />);
-    expect(screen.getByRole('button')).toHaveStyle({ backgroundColor: '#B3261E' });
-    expect(screen.getByText('Delete')).toHaveStyle({ color: '#fff' });
+    expect(screen.getByRole('button')).toHaveStyle({
+      backgroundColor: DARK_THEME.colors.alertFill,
+    });
+    expect(screen.getByText('Delete')).toHaveStyle({ color: DARK_THEME.colors.onAlertFill });
   });
 
   it('dangerLink is red text on no fill', async () => {
     await render(<PrimaryButton title="Delete" variant="dangerLink" onPress={() => undefined} />);
     expect(screen.getByRole('button')).toHaveStyle({ backgroundColor: 'transparent' });
-    expect(screen.getByText('Delete')).toHaveStyle({ color: '#B3261E' });
+    expect(screen.getByText('Delete')).toHaveStyle({ color: DARK_THEME.colors.alertText });
   });
 
   it('keeps a 48 dp touch target and honours a custom testID and label', async () => {
@@ -231,12 +246,14 @@ describe('ErrorBanner tone', () => {
     expect(screen.getByRole('alert').props.accessibilityLiveRegion).toBe('assertive');
   });
 
-  it('info tone is polite and uses the calm colours', async () => {
+  it('info tone is polite and uses the primary container', async () => {
     await render(<ErrorBanner message="You've been signed out." tone="info" />);
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent("You've been signed out.");
     expect(alert.props.accessibilityLiveRegion).toBe('polite');
-    expect(alert).toHaveStyle({ color: '#1B3A63' });
+    expect(alert.parent?.parent).toHaveStyle({
+      backgroundColor: DARK_THEME.colors.primaryContainer,
+    });
   });
 });
 
@@ -251,15 +268,18 @@ describe('RoleBadge', () => {
     expect(screen.getByTestId(`badge-${kind}`)).toBeOnTheScreen();
   });
 
-  it('owner is blue on light blue and member is grey', async () => {
+  it('owner uses primaryText on primaryContainer and member uses textSecondary', async () => {
     await render(
       <>
         <RoleBadge kind="owner" />
         <RoleBadge kind="member" />
       </>,
     );
-    expect(screen.getByText('Owner')).toHaveStyle({ color: '#1A5FD0' });
-    expect(screen.getByText('Member')).toHaveStyle({ color: '#5F6B7A' });
+    expect(screen.getByText('Owner')).toHaveStyle({ color: DARK_THEME.colors.primaryText });
+    expect(screen.getByText('Member')).toHaveStyle({ color: DARK_THEME.colors.textSecondary });
+    expect(screen.getByText('Owner').parent).toHaveStyle({
+      backgroundColor: DARK_THEME.colors.primaryContainer,
+    });
   });
 });
 
@@ -270,6 +290,7 @@ describe('NavCard', () => {
       <NavCard
         title="Members"
         caption="Manage people and registration"
+        icon="group"
         accessibilityHint="Opens the list of people in this home"
         onPress={onPress}
         testID="card-members"
@@ -283,9 +304,18 @@ describe('NavCard', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
-  it('is at least 44 dp tall', async () => {
-    await render(<NavCard title="Account" caption="x" onPress={() => undefined} />);
-    expect(screen.getByRole('button', { name: 'Account' })).toHaveStyle({ minHeight: 64 });
+  it('is at least 132 dp tall and shares the row (flex 1)', async () => {
+    await render(<NavCard title="Account" caption="x" icon="person" onPress={() => undefined} />);
+    expect(screen.getByRole('button', { name: 'Account' })).toHaveStyle({
+      minHeight: 132,
+      flex: 1,
+    });
+  });
+
+  it('renders its icon and a chevron', async () => {
+    await render(<NavCard title="Account" caption="x" icon="person" onPress={() => undefined} />);
+    expect(screen.getByText(String.fromCodePoint(ICON_GLYPHS.person))).toBeOnTheScreen();
+    expect(screen.getByText(String.fromCodePoint(ICON_GLYPHS.chevron_right))).toBeOnTheScreen();
   });
 });
 
@@ -339,5 +369,141 @@ describe('BottomSheet', () => {
       </BottomSheet>,
     );
     expect(screen.getByText('T').parent?.parent?.parent?.props.accessibilityViewIsModal).toBe(true);
+  });
+});
+
+describe('SecondaryButton', () => {
+  it('derives its testID from the title and calls onPress', async () => {
+    const onPress = jest.fn();
+    await render(<SecondaryButton title="Create an account" onPress={onPress} />);
+    const button = screen.getByRole('button', { name: 'Create an account' });
+    expect(button.props.testID).toBe('button-create-an-account');
+    await fireEvent.press(button);
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('is outlined with outlineStrong and has primaryText', async () => {
+    await render(<SecondaryButton title="Back" onPress={() => undefined} />);
+    expect(screen.getByRole('button')).toHaveStyle({
+      backgroundColor: 'transparent',
+      borderColor: DARK_THEME.colors.outlineStrong,
+      borderWidth: 1,
+      minHeight: 48,
+    });
+    expect(screen.getByText('Back')).toHaveStyle({ color: DARK_THEME.colors.primaryText });
+  });
+
+  it('ignores presses while loading or disabled and honours a custom testID and label', async () => {
+    const onPress = jest.fn();
+    await render(
+      <SecondaryButton
+        title="Back"
+        onPress={onPress}
+        loading
+        testID="custom"
+        accessibilityLabel="Go back"
+      />,
+    );
+    await fireEvent.press(screen.getByLabelText('Go back'));
+    expect(onPress).not.toHaveBeenCalled();
+    expect(screen.getByTestId('custom').props.accessibilityState).toMatchObject({ busy: true });
+  });
+});
+
+describe('PrimaryButton design', () => {
+  it.each([
+    ['dark', DARK_THEME],
+    ['light', LIGHT_THEME],
+  ] as const)('primary uses primaryFill and onPrimaryFill (%s)', async (scheme, theme) => {
+    await render(
+      <ThemeProvider scheme={scheme}>
+        <PrimaryButton title="Sign in" onPress={() => undefined} />
+      </ThemeProvider>,
+    );
+    expect(screen.getByRole('button')).toHaveStyle({
+      backgroundColor: theme.colors.primaryFill,
+      minHeight: 48,
+      alignSelf: 'stretch',
+    });
+    expect(screen.getByText('Sign in')).toHaveStyle({ color: theme.colors.onPrimaryFill });
+  });
+
+  it('link is a text-only primaryText button that does not stretch', async () => {
+    await render(<PrimaryButton title="Retry" variant="link" onPress={() => undefined} />);
+    expect(screen.getByRole('button')).toHaveStyle({
+      backgroundColor: 'transparent',
+      alignSelf: 'flex-start',
+      minHeight: 48,
+      minWidth: 48,
+    });
+    expect(screen.getByText('Retry')).toHaveStyle({ color: DARK_THEME.colors.primaryText });
+  });
+
+  it('dims when disabled', async () => {
+    await render(<PrimaryButton title="Go" onPress={() => undefined} disabled />);
+    expect(screen.getByRole('button')).toHaveStyle({ opacity: 0.5 });
+  });
+});
+
+describe('TextField design', () => {
+  const row = () => screen.getByLabelText('Email').parent;
+
+  it('has the outlineStrong border at rest, the primary focus border on focus, and back on blur', async () => {
+    const onBlur = jest.fn();
+    await render(<TextField label="Email" onBlur={onBlur} />);
+    expect(row()).toHaveStyle({ borderColor: DARK_THEME.colors.outlineStrong, borderWidth: 1 });
+    await fireEvent(screen.getByLabelText('Email'), 'focus');
+    expect(row()).toHaveStyle({ borderColor: DARK_THEME.colors.primary, borderWidth: 2 });
+    await fireEvent(screen.getByLabelText('Email'), 'blur');
+    expect(row()).toHaveStyle({ borderColor: DARK_THEME.colors.outlineStrong });
+    expect(onBlur).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the error border in alertText even when focused', async () => {
+    await render(<TextField label="Email" error="Bad" />);
+    await fireEvent(screen.getByLabelText('Email'), 'focus');
+    expect(row()).toHaveStyle({ borderColor: DARK_THEME.colors.alertText, borderWidth: 2 });
+    expect(screen.getByText('Bad')).toHaveStyle({ color: DARK_THEME.colors.alertText });
+  });
+
+  it('draws the hint in textSecondary and the placeholder in textSecondary', async () => {
+    await render(<TextField label="Phone" hint="+91..." placeholder="Number" />);
+    expect(screen.getByText('+91...')).toHaveStyle({ color: DARK_THEME.colors.textSecondary });
+    expect(screen.getByLabelText('Phone').props.placeholderTextColor).toBe(
+      DARK_THEME.colors.textSecondary,
+    );
+    expect(screen.getByLabelText('Phone').props.maxFontSizeMultiplier).toBe(1.5);
+  });
+
+  it('keeps the show/hide button 48 x 48 with the same labels', async () => {
+    await render(<TextField label="Password" secureTextEntry />);
+    expect(screen.getByLabelText('Show Password')).toHaveStyle({ width: 48, height: 48 });
+    await fireEvent.press(screen.getByLabelText('Show Password'));
+    expect(screen.getByLabelText('Hide Password')).toHaveStyle({ width: 48, height: 48 });
+  });
+});
+
+describe('ErrorBanner design', () => {
+  it('error tone sits on alertContainer', async () => {
+    await render(<ErrorBanner message="Oops" />);
+    expect(screen.getByRole('alert').parent?.parent).toHaveStyle({
+      backgroundColor: DARK_THEME.colors.alertContainer,
+    });
+    expect(screen.getByRole('alert')).toHaveStyle({ color: DARK_THEME.colors.textPrimary });
+  });
+
+  it('draws the action as a link button with a derived testID', async () => {
+    await render(<ErrorBanner message="Offline" actionLabel="Retry" onAction={() => undefined} />);
+    expect(screen.getByRole('button', { name: 'Retry' }).props.testID).toBe('button-retry');
+  });
+});
+
+describe('CountryCodeSelect design', () => {
+  it('marks the selected row with primaryContainer and a check', async () => {
+    await render(<CountryCodeSelect value="IN" onChange={() => undefined} />);
+    await fireEvent.press(screen.getByRole('button', { name: /Country code/ }));
+    const selected = screen.getByRole('radio', { checked: true });
+    expect(selected).toHaveStyle({ backgroundColor: DARK_THEME.colors.primaryContainer });
+    expect(selected).toHaveStyle({ minHeight: 48 });
   });
 });

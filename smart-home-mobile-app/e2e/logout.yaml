@@ -15,4 +15,4 @@ env:
       PASSWORD: ${PASSWORD}
 - runFlow: subflows/logout.yaml
 - assertVisible: 'Sign in'
-- assertNotVisible: 'Welcome, E2E Tester'
+- assertNotVisible: 'Good (morning|afternoon|evening).*'

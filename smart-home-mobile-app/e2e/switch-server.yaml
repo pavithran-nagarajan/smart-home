@@ -17,13 +17,13 @@ env:
       NAME: ${NAME}
       EMAIL: ${output.emailA}
       PASSWORD: ${PASSWORD}
-- assertVisible: 'Server: http://localhost:8000'
+- assertVisible: 'Connected . http://localhost:8000'
 # Open Switch server, then Back: still on the Dashboard, still signed in.
 - tapOn:
     id: 'button-switch-server'
 - assertVisible: 'Choose a server'
 - pressKey: Back
-- assertVisible: 'Welcome, E2E Tester'
+- assertVisible: 'Good (morning|afternoon|evening), E2E'
 # Register server B.
 - tapOn:
     id: 'button-switch-server'
@@ -44,7 +44,7 @@ env:
       NAME: ${NAME_B}
       EMAIL: ${output.emailB}
       PASSWORD: ${PASSWORD}
-- assertVisible: 'Server: http://localhost:8002'
+- assertVisible: 'Connected . http://localhost:8002'
 # Back to server A from the saved list: Login for A, sign in with A's account.
 - tapOn:
     id: 'button-switch-server'
@@ -64,5 +64,5 @@ env:
 - tapOn:
     id: 'button-sign-in'
 - extendedWaitUntil:
-    visible: 'Welcome, E2E Tester'
+    visible: 'Good (morning|afternoon|evening), E2E'
     timeout: 20000
