@@ -36,7 +36,10 @@ export default function BottomNavBar({ items, activeKey, onSelect }: Props) {
             accessibilityState={{ selected: active }}
             style={styles.item}
           >
-            <View style={[styles.pill, active && styles.pillActive]}>
+            <View
+              testID={`tab-pill-${item.key.toLowerCase()}`}
+              style={[styles.pill, active && styles.pillActive]}
+            >
               <Icon
                 name={item.icon}
                 filled={active}
@@ -47,6 +50,7 @@ export default function BottomNavBar({ items, activeKey, onSelect }: Props) {
               variant="caption"
               color={active ? 'primaryText' : 'textSecondary'}
               style={styles.label}
+              numberOfLines={1}
             >
               {item.label}
             </AppText>
@@ -60,6 +64,7 @@ export default function BottomNavBar({ items, activeKey, onSelect }: Props) {
 const useStyles = makeStyles((t) => ({
   bar: {
     flexDirection: 'row',
+    alignItems: 'stretch',
     minHeight: t.size.tabBar,
     backgroundColor: t.colors.surface,
     borderTopWidth: t.border.hairline,
@@ -68,16 +73,18 @@ const useStyles = makeStyles((t) => ({
   item: {
     flex: 1,
     minHeight: t.size.touch,
+    paddingVertical: t.space.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
   pill: {
     width: t.size.tabPillWidth,
     height: t.size.tabPillHeight,
-    borderRadius: t.radius.pill,
+    borderRadius: t.radius.tabPill,
+    alignSelf: 'center',
     alignItems: 'center',
     justifyContent: 'center',
   },
   pillActive: { backgroundColor: t.colors.primaryContainer },
-  label: { marginTop: t.space.xs },
+  label: { marginTop: t.space.xs, textAlign: 'center', alignSelf: 'center' },
 }));

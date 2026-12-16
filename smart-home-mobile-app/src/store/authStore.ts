@@ -1,14 +1,15 @@
 import { create } from 'zustand';
 
-import { logout } from '../api/auth';
 import { setClientHooks } from '../api/client';
 import { ME_QUERY_KEY } from '../api/me';
 import { queryClient } from '../api/queryClient';
+import { probeSession, revokeSession } from '../api/session';
 import type { AuthOut, MeOut } from '../api/types';
-import { clearSession, getSession, setSession } from '../auth/tokenStorage';
+import { clearToken, getToken, setToken } from '../auth/tokenStorage';
 import { SIGNED_OUT_NOTICE } from '../members/messages';
-import { E11, E9 } from '../server/messages';
-import { ServerLimitError } from '../server/serverStorage';
+import { displayAddress } from '../server/address';
+import { checkServer } from '../server/checkServer';
+import { E9, sessionEndedNotice } from '../server/messages';
 import { useServerStore, type ServerTarget } from './serverStore';
 
 export type AuthStatus = 'booting' | 'signedOut' | 'signedIn';
@@ -21,37 +22,44 @@ export interface AuthNotice {
 
 export interface AuthState {
   status: AuthStatus;
+  /** The active server's token, or null. */
   token: string | null;
-  /** The server_id the token was issued by. */
+  /** The server_id the token was issued by (always the active server while signed in). */
   tokenServerId: string | null;
-  /** A message for the Login page (E9 after a failed switch); cleared when the user submits. */
+  /** A message for the Login page; cleared when the user submits. */
   notice: AuthNotice | null;
   /**
-   * Read the saved session. It counts only if it was issued by the active server; a token for
-   * any other server, or a failed read, means signed out.
+   * Read the active server's saved sign-in. Other servers' sign-ins are left alone. No token,
+   * no active server, or a failed read means signed out.
    */
   bootstrap: (activeServerId: string | null) => Promise<void>;
   /**
-   * Save the token, mark signed in and seed the ['me'] query. `serverId` is the active server id
-   * captured when the request was sent; if the active server changed meanwhile, the token is
-   * dropped and the user stays signed out.
+   * Save the token for `serverId`, mark signed in and seed the ['me'] query. `serverId` is the
+   * active server id captured when the request was sent; if the active server changed meanwhile,
+   * the token is dropped and the user stays signed out.
    */
   signIn: (auth: AuthOut, serverId: string | null) => Promise<void>;
   /**
-   * Clear the keychain and the query cache, then mark signed out. `notice` is shown on the Login
-   * page (for example after a 401 or after the account was deleted). A plain Logout passes none.
+   * Mark signed out, clear the query cache and delete the CURRENT server's token only. `notice`
+   * is shown on the Login page. Other servers stay signed in (ADR 0012).
    */
   signOut: (notice?: AuthNotice) => Promise<void>;
   /**
-   * Make `target` the active server (design 8.3). The order matters: the old session is revoked
-   * (best effort, 5 s) with the old token on the old server, then forgotten locally, and only
-   * then does the new server become active, so the old token can never reach the new server.
-   * Returns 'same' when `target` is the server already active (the session stays valid).
-   * Throws E11 (cap) before anything changes. If the keychain refuses the new server (E9), the
-   * user is signed out on the old server and `notice` carries the message for its Login page.
+   * Make `target` the active server and show its Home (stored sign-in still works) or its Login
+   * (none, or it has ended). The old server's session is kept, not revoked. Returns 'same' when
+   * `target` is already active. Throws E11 (cap) before anything changes, or E9 (keychain
+   * refused); then the user stays on the old server, still signed in.
    */
-  switchToServer: (target: ServerTarget) => Promise<'same' | 'switched'>;
+  openServer: (target: ServerTarget) => Promise<'same' | 'signedIn' | 'signedOut'>;
+  /**
+   * Revoke (best effort), then forget a saved server and its token. Removing the active server
+   * leaves the app in the no-server phase. Throws ServerStorageError (E9) if the list could not
+   * be written; the token is deleted anyway.
+   */
+  removeServer: (serverId: string) => Promise<void>;
 }
+
+let opening = false;
 
 export const useAuthStore = create<AuthState>()((set, get) => ({
   status: 'booting',
@@ -60,12 +68,11 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   notice: null,
 
   bootstrap: async (activeServerId) => {
-    const session = await getSession();
-    if (session && activeServerId !== null && session.serverId === activeServerId.toLowerCase()) {
-      set({ status: 'signedIn', token: session.token, tokenServerId: session.serverId });
+    const token = activeServerId === null ? null : await getToken(activeServerId);
+    if (token !== null && activeServerId !== null) {
+      set({ status: 'signedIn', token, tokenServerId: activeServerId.toLowerCase() });
       return;
     }
-    if (session) await clearSession();
     set({ status: 'signedOut', token: null, tokenServerId: null });
   },
 
@@ -74,14 +81,14 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       return; // The user changed server while the request was running: drop the token.
     }
     try {
-      await setSession(serverId, auth.access_token);
+      await setToken(serverId, auth.access_token);
     } catch (error) {
       // Keep the session in memory; the user will have to sign in again after a restart.
       if (__DEV__) console.warn('[authStore] could not persist token', error);
     }
     if (useServerStore.getState().activeServerId !== serverId) {
       // The server changed while the token was being written: do not keep a token for it.
-      await clearSession();
+      await clearToken(serverId);
       return;
     }
     const me: MeOut = { user: auth.user, home: auth.home };
@@ -90,35 +97,95 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   },
 
   signOut: async (notice) => {
+    const serverId = get().tokenServerId ?? useServerStore.getState().activeServerId;
     // Update state first so the UI switches stacks immediately and the old token is not reused.
     set({ status: 'signedOut', token: null, tokenServerId: null, notice: notice ?? null });
     queryClient.clear();
-    await clearSession();
+    if (serverId) await clearToken(serverId);
   },
 
-  switchToServer: async (target) => {
-    if (target.serverId === useServerStore.getState().activeServerId) {
-      await useServerStore.getState().saveAndActivate(target);
+  openServer: async (target) => {
+    const servers = useServerStore.getState();
+    if (target.serverId === servers.activeServerId) {
+      await servers.saveAndActivate(target); // the address may have changed
       return 'same';
     }
-    // Fail early, while the user is still signed in, for what can be checked up front (E11).
-    useServerStore.getState().assertCanActivate(target);
-    if (get().status === 'signedIn') {
+    if (opening) throw new Error('A server switch is already running.');
+    opening = true;
+    try {
+      // Fail early, while nothing has changed, for what can be checked up front (E11).
+      servers.assertCanActivate(target);
+      let token = await getToken(target.serverId);
+      let notice: AuthNotice | null = null;
+      let me: MeOut | null = null;
+      if (token !== null) {
+        const probe = await probeSession(target.baseUrl, target.serverId, token);
+        if (probe.kind === 'ok') {
+          me = probe.me;
+        } else if (probe.kind === 'ended') {
+          await clearToken(target.serverId);
+          token = null;
+          const saved = servers.servers.find((s) => s.id === target.serverId);
+          const name = saved?.homeName ?? displayAddress(target.baseUrl);
+          notice = { message: sessionEndedNotice(name), tone: 'info' };
+        }
+        // unknown: keep the token; Home opens offline.
+      }
+      await queryClient.cancelQueries();
+      const { droppedIds } = await useServerStore.getState().saveAndActivate(target);
+      droppedIds.forEach((id) => void clearToken(id));
+      queryClient.clear();
+      if (token !== null) {
+        set({ status: 'signedIn', token, tokenServerId: target.serverId, notice: null });
+        if (me) {
+          queryClient.setQueryData(ME_QUERY_KEY, me);
+          void useServerStore.getState().setHomeName(target.serverId, me.home.name);
+        }
+        return 'signedIn';
+      }
+      set({ status: 'signedOut', token: null, tokenServerId: null, notice });
+      return 'signedOut';
+    } finally {
+      opening = false;
+    }
+  },
+
+  removeServer: async (serverId) => {
+    const servers = useServerStore.getState();
+    const entry = servers.servers.find((s) => s.id === serverId);
+    if (!entry) return;
+    const isActive = serverId === servers.activeServerId;
+    const { token: heldToken, tokenServerId } = get();
+    const token = isActive
+      ? tokenServerId === serverId
+        ? heldToken
+        : null
+      : await getToken(serverId);
+    if (token !== null) {
       try {
-        await logout();
+        // Never send a token to an address that now answers as another server (active or not).
+        const checked = await checkServer(entry.baseUrl, 5_000);
+        if (checked.serverId === serverId.toLowerCase()) {
+          await revokeSession(entry.baseUrl, serverId, token);
+        }
       } catch {
-        // Ignored on purpose: the token is deleted locally either way.
+        // Best effort: the token is deleted locally either way.
       }
     }
-    await get().signOut();
+    await clearToken(serverId);
+    if (isActive) await queryClient.cancelQueries();
     try {
-      await useServerStore.getState().saveAndActivate(target);
+      await useServerStore.getState().removeServer(serverId);
     } catch (error) {
-      // Signed out on the old server: its Login page shows the error (design 8.3).
-      set({ notice: { message: error instanceof ServerLimitError ? E11 : E9, tone: 'error' } });
+      if (isActive) {
+        await get().signOut({ message: E9, tone: 'error' });
+      }
       throw error;
     }
-    return 'switched';
+    if (isActive) {
+      set({ status: 'signedOut', token: null, tokenServerId: null, notice: null });
+      queryClient.clear();
+    }
   },
 }));
 

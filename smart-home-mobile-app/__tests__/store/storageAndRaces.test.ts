@@ -6,7 +6,7 @@ import * as Keychain from 'react-native-keychain';
 import { getMe } from '../../src/api/me';
 import { queryClient } from '../../src/api/queryClient';
 import type { AuthOut } from '../../src/api/types';
-import { clearSession, getSession, setSession } from '../../src/auth/tokenStorage';
+import { clearToken, getToken, setToken } from '../../src/auth/tokenStorage';
 import {
   emptyRecord,
   MAX_SERVERS,
@@ -119,12 +119,17 @@ describe('readServers with a damaged keychain entry', () => {
   });
 
   it('a damaged list also drops the token at start-up (the token has no active server)', async () => {
-    await setSession(ID_A, 'tok-A');
+    await setToken(ID_A, 'tok-A');
     await putRaw('{broken');
     await bootstrapApp();
     expect(useServerStore.getState()).toMatchObject({ status: 'ready', activeServerId: null });
     expect(useAuthStore.getState()).toMatchObject({ status: 'signedOut', token: null });
-    await expect(getSession()).resolves.toBeNull();
+    // The start-up sweep (not awaited by bootstrapApp) deletes the now orphaned entry.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await expect(getToken(ID_A)).resolves.toBeNull();
+    await expect(
+      Keychain.getGenericPassword({ service: `smart-home.session.${ID_A}` }),
+    ).resolves.toBe(false);
   });
 });
 
@@ -170,13 +175,12 @@ describe('size', () => {
 });
 
 describe('tokenStorage corruption', () => {
-  it.each([['upper-case UUID is normalised', ID_A.toUpperCase(), ID_A]])(
-    '%s',
-    async (_n, username, expected) => {
-      await Keychain.setGenericPassword(username, 'tok', { service: 'smart-home.session' });
-      await expect(getSession()).resolves.toEqual({ serverId: expected, token: 'tok' });
-    },
-  );
+  const SERVICE_A = `smart-home.session.${ID_A}`;
+
+  it('an upper-case UUID username still matches its server', async () => {
+    await Keychain.setGenericPassword(ID_A.toUpperCase(), 'tok', { service: SERVICE_A });
+    await expect(getToken(ID_A)).resolves.toBe('tok');
+  });
 
   it.each([
     'session',
@@ -189,29 +193,26 @@ describe('tokenStorage corruption', () => {
     ID_A.replaceAll('-', ''),
     `${ID_A}0`,
     '../servers',
+    ID_B, // another server's id under this server's service
     'x'.repeat(10_000),
-  ])('username %j is not a server id: no token, and the entry is cleared', async (username) => {
-    await Keychain.setGenericPassword(username, 'tok', { service: 'smart-home.session' });
-    await expect(getSession()).resolves.toBeNull();
-    await expect(Keychain.getGenericPassword({ service: 'smart-home.session' })).resolves.toBe(
-      false,
-    );
+  ])('username %j is not this server id: no token, and the entry is cleared', async (username) => {
+    await Keychain.setGenericPassword(username, 'tok', { service: SERVICE_A });
+    await expect(getToken(ID_A)).resolves.toBeNull();
+    await expect(Keychain.getGenericPassword({ service: SERVICE_A })).resolves.toBe(false);
   });
 
   it('a stored token is never confused with the server list entry', async () => {
     await writeServers({ v: 1, activeServerId: null, servers: [] });
-    await setSession(ID_A, 'tok');
-    await clearSession();
+    await setToken(ID_A, 'tok');
+    await clearToken(ID_A);
     await expect(readServers()).resolves.toEqual(emptyRecord());
-    await expect(getSession()).resolves.toBeNull();
+    await expect(getToken(ID_A)).resolves.toBeNull();
   });
 
-  it('KNOWN BUG (low): an empty stored token must not count as a session', async () => {
-    // getSession returns { token: '' }; bootstrap then marks the user signed in with no usable
-    // token (the client never attaches an empty token, and a 401 on a tokenless call does not
-    // sign out), so the Dashboard stays on screen failing with 401 forever.
-    await Keychain.setGenericPassword(ID_A, '', { service: 'smart-home.session' });
-    await expect(getSession()).resolves.toBeNull();
+  it('an empty stored token does not count as a session', async () => {
+    await Keychain.setGenericPassword(ID_A, '', { service: SERVICE_A });
+    await expect(getToken(ID_A)).resolves.toBeNull();
+    await expect(Keychain.getGenericPassword({ service: SERVICE_A })).resolves.toBe(false);
   });
 });
 
@@ -245,7 +246,7 @@ describe('KNOWN BUG (low): saved base URLs are trusted without re-validation', (
 describe('KNOWN BUG: a 401 for the OLD server signs the user out of the NEW one', () => {
   // onUnauthorized fires for any 401 on a request that carried a token, without checking that
   // the token is still the session in use. A request sent to A just before switching (its token
-  // is revoked by the switch itself, so a 401 is certain) can answer after the user has signed
+  // may be revoked meanwhile, so a 401 is possible) can answer after the user has signed
   // in on B.
   it('a late 401 from A leaves the session on B alone', async () => {
     const URL_A = 'http://192.168.1.20:8000';
@@ -268,7 +269,7 @@ describe('KNOWN BUG: a 401 for the OLD server signs the user out of the NEW one'
     }) as unknown as typeof fetch;
 
     const inFlight = getMe().catch(() => undefined); // sent to A with A's token
-    await useAuthStore.getState().switchToServer({ serverId: ID_B, baseUrl: URL_B });
+    await useAuthStore.getState().openServer({ serverId: ID_B, baseUrl: URL_B });
     await useAuthStore.getState().signIn({ ...AUTH, access_token: 'tok-B' }, ID_B); // signs in on B
     expect(useAuthStore.getState()).toMatchObject({ status: 'signedIn', tokenServerId: ID_B });
 

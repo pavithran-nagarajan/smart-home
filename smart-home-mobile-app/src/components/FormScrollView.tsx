@@ -44,6 +44,7 @@ export function useEnsureFocusedFieldVisible(): EnsureVisible | null {
 interface Props {
   children: ReactNode;
   contentContainerStyle?: StyleProp<ViewStyle>;
+  testID?: string;
 }
 
 /**
@@ -57,7 +58,7 @@ interface Props {
  *   When a field gains focus, or the visible area shrinks because the keyboard opened,
  *   the focused input is scrolled up so FOCUSED_FIELD_GAP stays clear below it.
  */
-export default function FormScrollView({ children, contentContainerStyle }: Props) {
+export default function FormScrollView({ children, contentContainerStyle, testID }: Props) {
   const styles = useStyles();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -141,6 +142,7 @@ export default function FormScrollView({ children, contentContainerStyle }: Prop
       keyboardVerticalOffset={headerHeight}
     >
       <ScrollView
+        testID={testID}
         ref={scrollRef}
         keyboardShouldPersistTaps="handled"
         onLayout={onLayout}

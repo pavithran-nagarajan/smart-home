@@ -1,5 +1,6 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { AccessibilityInfo, Alert, type AlertButton } from 'react-native';
 import * as Keychain from 'react-native-keychain';
 
 import ServerScreen, { type ServerScreenMode } from '../../src/screens/ServerScreen';
@@ -84,10 +85,28 @@ describe('ServerScreen firstRun', () => {
     expect(screen.queryByText('Saved servers')).toBeNull();
   });
 
-  it('does not show saved servers even when some exist', async () => {
+  it('shows the saved servers under "Choose a server" when some exist (no intro)', async () => {
     seedServers();
+    useServerStore.setState({ activeServerId: null });
     await renderServer('firstRun');
-    expect(screen.queryByText('Saved servers')).toBeNull();
+    expect(screen.getByText('Choose a server')).toBeOnTheScreen();
+    expect(screen.getByText('Saved servers')).toBeOnTheScreen();
+    expect(screen.queryByText('Connect your Smart Home server')).toBeNull();
+    expect(
+      screen.queryByText('Enter the address of the Smart Home server in your home.'),
+    ).toBeNull();
+    expect(screen.getByTestId(`server-row-${ID_A}`)).toBeOnTheScreen();
+    expect(screen.getByTestId('input-server-address')).toBeOnTheScreen();
+  });
+
+  it('choosing a saved row on the no-server page opens it', async () => {
+    seedServers();
+    useServerStore.setState({ activeServerId: null });
+    checkMock.mockResolvedValue({ serverId: ID_B, baseUrl: 'https://home.example.com' });
+    await renderServer('firstRun');
+    await fireEvent.press(screen.getByTestId(`server-row-${ID_B}`));
+    await waitFor(() => expect(useServerStore.getState().activeServerId).toBe(ID_B));
+    expect(goBack).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -174,7 +193,7 @@ describe('ServerScreen change mode', () => {
     await renderServer('change');
     expect(screen.getByText('Choose a server')).toBeOnTheScreen();
     expect(screen.getByText('Saved servers')).toBeOnTheScreen();
-    const rows = screen.getAllByTestId(/^server-row-/);
+    const rows = screen.getAllByTestId(/^server-row-[0-9a-f-]+$/);
     expect(rows.map((r) => r.props.testID)).toEqual([`server-row-${ID_B}`, `server-row-${ID_A}`]);
     expect(screen.getByText("Priya's Home")).toBeOnTheScreen();
     expect(screen.getByText('http://192.168.1.20:8000')).toBeOnTheScreen();
@@ -193,13 +212,13 @@ describe('ServerScreen change mode', () => {
     expect(checkMock).not.toHaveBeenCalled();
   });
 
-  it('choosing another saved server checks it, activates it and goes back', async () => {
+  it('choosing another saved server checks it and opens it; the navigator takes over (no goBack)', async () => {
     checkMock.mockResolvedValue({ serverId: ID_B, baseUrl: 'https://home.example.com' });
     await renderServer('change');
     await fireEvent.press(screen.getByTestId(`server-row-${ID_B}`));
-    await waitFor(() => expect(goBack).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(useServerStore.getState().activeServerId).toBe(ID_B));
     expect(checkMock).toHaveBeenCalledWith('https://home.example.com');
-    expect(useServerStore.getState().activeServerId).toBe(ID_B);
+    expect(goBack).not.toHaveBeenCalled();
   });
 
   it('shows E10 and changes nothing when a saved address now answers as another server', async () => {
@@ -220,15 +239,17 @@ describe('ServerScreen change mode', () => {
     expect(useServerStore.getState().activeServerId).toBe(ID_A);
   });
 
-  it('a newly registered address is activated, then goes back', async () => {
+  it('a newly registered address is opened; the navigator takes over (no goBack)', async () => {
     checkMock.mockResolvedValue({
       serverId: '9e9e9e9e-1111-4222-8333-444455556666',
       baseUrl: 'http://10.0.0.7',
     });
     await renderServer('change');
     await typeAddressAndRegister('10.0.0.7');
-    await waitFor(() => expect(goBack).toHaveBeenCalledTimes(1));
-    expect(useServerStore.getState().activeServerId).toBe('9e9e9e9e-1111-4222-8333-444455556666');
+    await waitFor(() =>
+      expect(useServerStore.getState().activeServerId).toBe('9e9e9e9e-1111-4222-8333-444455556666'),
+    );
+    expect(goBack).not.toHaveBeenCalled();
     expect(useServerStore.getState().servers).toHaveLength(3);
   });
 
@@ -245,11 +266,11 @@ describe('ServerScreen switch mode', () => {
   beforeEach(() => {
     seedServers();
     switchMock.mockReset();
-    useAuthStore.setState({ switchToServer: switchMock });
+    useAuthStore.setState({ openServer: switchMock });
   });
 
-  it('a chosen saved server runs switchToServer and stays open when switched', async () => {
-    switchMock.mockResolvedValue('switched');
+  it('a chosen saved server runs openServer and stays open when it was not the active one', async () => {
+    switchMock.mockResolvedValue('signedIn');
     checkMock.mockResolvedValue({ serverId: ID_B, baseUrl: 'https://home.example.com' });
     await renderServer('switch');
     await fireEvent.press(screen.getByTestId(`server-row-${ID_B}`));
@@ -262,7 +283,7 @@ describe('ServerScreen switch mode', () => {
     expect(goBack).not.toHaveBeenCalled();
   });
 
-  it('a new address runs switchToServer; same goes back', async () => {
+  it('a new address runs openServer; same goes back', async () => {
     switchMock.mockResolvedValue('same');
     checkMock.mockResolvedValue({ serverId: ID_A, baseUrl: 'http://192.168.1.20:9000' });
     await renderServer('switch');
@@ -271,7 +292,7 @@ describe('ServerScreen switch mode', () => {
     expect(switchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('shows E9 when switchToServer fails to save', async () => {
+  it('shows E9 when openServer fails to save', async () => {
     switchMock.mockRejectedValue(new ServerStorageError());
     checkMock.mockResolvedValue({ serverId: ID_B, baseUrl: 'http://10.0.0.9' });
     await renderServer('switch');
@@ -284,5 +305,166 @@ describe('ServerScreen switch mode', () => {
     await fireEvent.press(screen.getByTestId(`server-row-${ID_A}`));
     expect(goBack).toHaveBeenCalledTimes(1);
     expect(switchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('ServerScreen openServer in every mode', () => {
+  const openMock = jest.fn();
+  beforeEach(() => {
+    seedServers();
+    openMock.mockReset();
+    useAuthStore.setState({ openServer: openMock });
+  });
+
+  it.each(['firstRun', 'change', 'switch'] as const)(
+    '%s: Register my server calls openServer and goes back only on same',
+    async (mode) => {
+      openMock.mockResolvedValue('signedOut');
+      checkMock.mockResolvedValue({ serverId: ID_B, baseUrl: 'https://home.example.com' });
+      await renderServer(mode);
+      await typeAddressAndRegister('home.example.com');
+      await waitFor(() => expect(openMock).toHaveBeenCalledTimes(1));
+      expect(openMock).toHaveBeenCalledWith({
+        serverId: ID_B,
+        baseUrl: 'https://home.example.com',
+      });
+      expect(goBack).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['firstRun', 'change', 'switch'] as const)(
+    '%s: a saved row calls openServer; same goes back',
+    async (mode) => {
+      openMock.mockResolvedValue('same');
+      checkMock.mockResolvedValue({ serverId: ID_B, baseUrl: 'https://home.example.com' });
+      await renderServer(mode);
+      await fireEvent.press(screen.getByTestId(`server-row-${ID_B}`));
+      await waitFor(() => expect(goBack).toHaveBeenCalledTimes(1));
+      expect(openMock).toHaveBeenCalledTimes(1);
+    },
+  );
+});
+
+describe('ServerScreen Remove', () => {
+  const removeMock = jest.fn();
+  let alertSpy: jest.SpyInstance;
+  let announceSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    seedServers();
+    removeMock.mockReset();
+    useAuthStore.setState({ removeServer: removeMock });
+    alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    announceSpy = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation();
+  });
+  afterEach(() => {
+    alertSpy.mockRestore();
+    announceSpy.mockRestore();
+  });
+
+  const buttons = () => alertSpy.mock.calls[0]?.[2] as AlertButton[];
+  const pressAlert = (text: string) =>
+    act(async () => {
+      buttons()
+        .find((b) => b.text === text)
+        ?.onPress?.();
+    });
+
+  it('every row has its own Remove button with a label, a testID and a 48 dp target', async () => {
+    await renderServer('switch');
+    for (const [id, name] of [
+      [ID_A, "Priya's Home"],
+      [ID_B, 'home.example.com'],
+    ]) {
+      const button = screen.getByTestId(`button-remove-server-${id}`);
+      expect(button.props.accessibilityLabel).toBe(`Remove ${name}`);
+      expect(button).toHaveStyle({ minHeight: 48 });
+    }
+    // a sibling of the row, not nested in it
+    expect(screen.getByTestId(`server-row-${ID_A}`)).not.toContainElement(
+      screen.getByTestId(`button-remove-server-${ID_A}`),
+    );
+  });
+
+  it('shows Remove in the first-run (no-server) mode too', async () => {
+    useServerStore.setState({ activeServerId: null });
+    await renderServer('firstRun');
+    expect(screen.getByTestId(`button-remove-server-${ID_A}`)).toBeOnTheScreen();
+  });
+
+  it('asks first, with the texts for a non-active server', async () => {
+    await renderServer('switch');
+    await fireEvent.press(screen.getByTestId(`button-remove-server-${ID_B}`));
+    expect(alertSpy).toHaveBeenCalledWith(
+      'Remove home.example.com?',
+      'This phone will forget this server and sign you out of it. Your account and everything on the server stay as they are.',
+      expect.any(Array),
+    );
+    expect(buttons().map((b) => [b.text, b.style])).toEqual([
+      ['Cancel', 'cancel'],
+      ['Yes, remove', 'destructive'],
+    ]);
+    expect(removeMock).not.toHaveBeenCalled();
+  });
+
+  it("adds the 'back to the server list' sentence for the active server", async () => {
+    await renderServer('switch');
+    await fireEvent.press(screen.getByTestId(`button-remove-server-${ID_A}`));
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Remove Priya's Home?",
+      "This phone will forget this server and sign you out of it. Your account and everything on the server stay as they are. You'll go back to the server list.",
+      expect.any(Array),
+    );
+  });
+
+  it('Cancel does nothing', async () => {
+    await renderServer('switch');
+    await fireEvent.press(screen.getByTestId(`button-remove-server-${ID_B}`));
+    await pressAlert('Cancel');
+    expect(removeMock).not.toHaveBeenCalled();
+  });
+
+  it('confirming shows Removing..., removes, then announces', async () => {
+    let finish!: () => void;
+    removeMock.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    await renderServer('switch');
+    await fireEvent.press(screen.getByTestId(`button-remove-server-${ID_B}`));
+    await pressAlert('Yes, remove');
+    expect(removeMock).toHaveBeenCalledWith(ID_B);
+    expect(screen.getByText('Removing...')).toBeOnTheScreen();
+    expect(screen.getByTestId(`button-remove-server-${ID_A}`)).toBeDisabled();
+    expect(screen.getByTestId('button-register-my-server')).toBeDisabled();
+    await act(async () => finish());
+    expect(announceSpy).toHaveBeenCalledWith('home.example.com removed.');
+    expect(screen.queryByText('Removing...')).toBeNull();
+  });
+
+  it('the row disappears when the server store drops it', async () => {
+    removeMock.mockImplementation(async (id: string) => {
+      useServerStore.setState({
+        servers: useServerStore.getState().servers.filter((s) => s.id !== id),
+      });
+    });
+    await renderServer('switch');
+    await fireEvent.press(screen.getByTestId(`button-remove-server-${ID_B}`));
+    await pressAlert('Yes, remove');
+    expect(screen.queryByTestId(`server-row-${ID_B}`)).toBeNull();
+  });
+
+  it('shows E9 under the list when removal could not be saved', async () => {
+    removeMock.mockRejectedValue(new ServerStorageError());
+    await renderServer('switch');
+    await fireEvent.press(screen.getByTestId(`button-remove-server-${ID_B}`));
+    await pressAlert('Yes, remove');
+    expect(await screen.findByText(E9)).toBeOnTheScreen();
+    expect(announceSpy).not.toHaveBeenCalled();
+  });
+
+  it('Remove and rows are disabled while a server is being checked', async () => {
+    checkMock.mockReturnValue(new Promise(() => undefined));
+    await renderServer('switch');
+    await fireEvent.press(screen.getByTestId(`server-row-${ID_B}`));
+    expect(screen.getByTestId(`button-remove-server-${ID_A}`)).toBeDisabled();
+    expect(screen.getByTestId(`button-remove-server-${ID_B}`)).toBeDisabled();
   });
 });

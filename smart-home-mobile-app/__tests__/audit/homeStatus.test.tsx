@@ -160,39 +160,43 @@ describe('the neutral status banner never claims the home is secure', () => {
 
 describe('greeting freshness', () => {
   // Design 7.2: the greeting is "computed on every render, so it updates on refocus and refresh".
-  // On refocus the screen only invalidates /me; with unchanged data nothing re-renders.
-  it.failing(
-    'shows the new greeting when the screen is focused again after the clock passed noon',
-    async () => {
-      jest.useFakeTimers({
-        now: new Date(2026, 11, 16, 11, 59),
-        doNotFake: [
-          'setTimeout',
-          'clearTimeout',
-          'setInterval',
-          'clearInterval',
-          'setImmediate',
-          'clearImmediate',
-          'nextTick',
-          'queueMicrotask',
-          'requestAnimationFrame',
-          'cancelAnimationFrame',
-          'performance',
-        ],
-      });
-      queryClient.setQueryData(ME_QUERY_KEY, ME);
-      fetchMock.mockImplementation(async () => apiResponse(200, ME));
-      await renderWithProviders(home());
-      expect(screen.getByLabelText('Good morning, Asha')).toBeOnTheScreen();
+  // On refocus the screen only invalidates /me; with unchanged data (and an already cached home
+  // name) nothing re-renders, so the greeting used to stay stale (fixed: focus re-renders).
+  it('shows the new greeting when the screen is focused again after the clock passed noon', async () => {
+    jest.useFakeTimers({
+      now: new Date(2026, 11, 16, 11, 59),
+      doNotFake: [
+        'setTimeout',
+        'clearTimeout',
+        'setInterval',
+        'clearInterval',
+        'setImmediate',
+        'clearImmediate',
+        'nextTick',
+        'queueMicrotask',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'performance',
+      ],
+    });
+    // The home name is already cached on the saved server: otherwise the refetch's
+    // setHomeName(null -> name) changes the server store and re-renders the screen by accident,
+    // which hides the bug (that is why an earlier version of this test appeared "fixed").
+    useServerStore.setState((s) => ({
+      servers: s.servers.map((x) => ({ ...x, homeName: ME.home.name })),
+    }));
+    queryClient.setQueryData(ME_QUERY_KEY, ME);
+    fetchMock.mockImplementation(async () => apiResponse(200, ME));
+    await renderWithProviders(home());
+    expect(screen.getByLabelText('Good morning, Asha')).toBeOnTheScreen();
 
-      await emit('blur');
-      jest.setSystemTime(new Date(2026, 11, 16, 12, 5));
-      await emit('focus');
-      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-      await act(async () => {
-        await Promise.resolve();
-      });
-      expect(screen.getByLabelText('Good afternoon, Asha')).toBeOnTheScreen();
-    },
-  );
+    await emit('blur');
+    jest.setSystemTime(new Date(2026, 11, 16, 12, 5));
+    await emit('focus');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText('Good afternoon, Asha')).toBeOnTheScreen();
+  });
 });

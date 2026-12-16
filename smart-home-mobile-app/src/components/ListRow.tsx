@@ -62,13 +62,17 @@ export default function ListRow({
           </AppText>
         ) : null}
       </View>
-      {trailing === 'chevron' ? (
-        <Icon name="chevron_right" color="textSecondary" />
-      ) : trailing === 'soon' ? (
-        <Pill text={SOON} tone="soon" />
-      ) : (
-        (trailing ?? null)
-      )}
+      {trailing ? (
+        <View style={styles.trailing} testID={testID ? `${testID}-trailing` : undefined}>
+          {trailing === 'chevron' ? (
+            <Icon name="chevron_right" color="textSecondary" />
+          ) : trailing === 'soon' ? (
+            <Pill text={SOON} tone="soon" />
+          ) : (
+            trailing
+          )}
+        </View>
+      ) : null}
     </>
   );
 
@@ -120,6 +124,7 @@ const useStyles = makeStyles((t) => ({
   },
   compact: { minHeight: t.size.row },
   text: { flex: 1 },
+  trailing: { alignSelf: 'center', justifyContent: 'center', alignItems: 'flex-end' },
   pressed: { backgroundColor: t.colors.surfaceRaised },
   disabled: { opacity: t.opacity.disabled },
 }));

@@ -73,10 +73,16 @@ export async function readServers(): Promise<ServersRecord> {
     const servers: SavedServer[] = [];
     for (const s of parsed.data.servers) {
       const address = parseServerAddress(s.baseUrl);
-      if (address.ok) servers.push({ ...s, baseUrl: address.baseUrl });
+      if (address.ok) servers.push({ ...s, id: s.id.toLowerCase(), baseUrl: address.baseUrl });
       else warnDev('dropped a saved server with an invalid address');
     }
-    const record = { ...parsed.data, servers };
+    // Server ids are kept lower-case everywhere (as checkServer and the token storage do), so
+    // the comparison "token's server is the active server" cannot fail on letter case.
+    const record = {
+      ...parsed.data,
+      activeServerId: parsed.data.activeServerId?.toLowerCase() ?? null,
+      servers,
+    };
     const known = record.servers.some((s) => s.id === record.activeServerId);
     return known ? record : { ...record, activeServerId: null };
   } catch (error) {

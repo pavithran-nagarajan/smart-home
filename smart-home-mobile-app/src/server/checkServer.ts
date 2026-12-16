@@ -29,13 +29,13 @@ export interface CheckedServer {
 }
 
 /** Validates the typed address and asks the server to identify itself (design 8.1 "Check"). */
-export async function checkServer(input: string): Promise<CheckedServer> {
+export async function checkServer(input: string, timeoutMs?: number): Promise<CheckedServer> {
   const parsed = parseServerAddress(input);
   if (!parsed.ok) throw new ServerCheckError(parsed.error);
 
   let body: unknown;
   try {
-    body = await getServerInfo(parsed.baseUrl);
+    body = await getServerInfo(parsed.baseUrl, timeoutMs);
   } catch (error) {
     if (error instanceof NetworkError) throw new ServerCheckError(E6);
     if (error instanceof ApiError) throw new ServerCheckError(E7);

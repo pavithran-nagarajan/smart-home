@@ -1,0 +1,65 @@
+# E2E: a stored sign-in that has ended. Needs the members test API on port 8003 and a second
+# server on 8000. Member M signs in on 8003, the app switches to 8000 (Login there), the owner
+# deletes M's account on the server, then switching back to 8003 shows its Login with "Your
+# sign-in to ... has ended" and signing in as M gives "Email or password is incorrect".
+# Never clears app data.
+appId: com.smarthome.app
+env:
+  ADDRESS: 'localhost:8003'
+  PASSWORD: E2e-password-123
+---
+- runFlow: subflows/launch-clean.yaml
+- runFlow:
+    file: subflows/use-server.yaml
+    env:
+      ADDRESS: ${ADDRESS}
+- runScript:
+    file: scripts/members-api.js
+    env:
+      MODE: seed
+      COUNT: '1'
+      PASSWORD: ${PASSWORD}
+- runFlow:
+    file: subflows/sign-in.yaml
+    env:
+      EMAIL: ${output.m1Email}
+      PASSWORD: ${PASSWORD}
+- assertVisible: 'Connected . http://localhost:8003'
+# Switch to server 8000: no sign-in there after launch-clean, so Login.
+- tapOn:
+    id: 'button-switch-server'
+- tapOn: 'http://localhost:8000'
+- extendedWaitUntil:
+    visible: 'Welcome back'
+    timeout: 30000
+- assertVisible: 'Server: http://localhost:8000'
+# The owner deletes M on the server (host side).
+- runScript:
+    file: scripts/members-api.js
+    env:
+      MODE: act
+      ACTION: delete-member
+      OWNER_TOKEN: ${output.ownerToken}
+      TARGET_ID: ${output.m1Id}
+      PASSWORD: ${PASSWORD}
+# Back to 8003 from Change server: its stored sign-in has ended.
+- tapOn:
+    id: 'button-change-server'
+- tapOn: 'http://localhost:8003'
+- extendedWaitUntil:
+    visible: 'Your sign-in to .* has ended.*'
+    timeout: 30000
+- assertVisible: 'Server: http://localhost:8003'
+# The deleted account cannot sign in again.
+- tapOn:
+    id: 'input-email'
+- inputText: ${output.m1Email}
+- tapOn:
+    id: 'input-password'
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: 'button-sign-in'
+- extendedWaitUntil:
+    visible: 'Email or password is incorrect'
+    timeout: 20000

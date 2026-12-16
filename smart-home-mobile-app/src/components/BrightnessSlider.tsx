@@ -76,6 +76,7 @@ export default function BrightnessSlider({
 
   const fill = `${clamp(value, 0, 100)}%` as const;
 
+  const halfThumb = theme.size.sliderThumb / 2;
   return (
     <View
       {...responder.panHandlers}
@@ -94,7 +95,7 @@ export default function BrightnessSlider({
           <View style={styles.track}>
             <View style={[styles.fill, { width: fill }]} />
           </View>
-          <View style={[styles.thumb, { left: fill, marginLeft: -theme.size.sliderThumb / 2 }]} />
+          <View style={[styles.thumb, { left: fill, marginLeft: -halfThumb }]} />
         </View>
         <AppText variant="label" style={styles.valueText}>
           {`${value}%`}

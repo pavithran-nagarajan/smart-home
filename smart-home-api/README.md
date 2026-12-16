@@ -119,6 +119,7 @@ sqlite3 data/smart_home.db "UPDATE server_settings SET registration_open = 1 WHE
 - Nobody can demote or delete another owner. Only that owner can step down or delete themselves.
 - An owner can delete a member's account. The person is signed out on every device at once and
   their account is removed for good.
+- Everyone can edit their own name, email and phone (`PATCH /api/v1/me`). Changing the email needs the current password (wrong ones count against the same per-email budget as login); your sessions, and your other phones' sessions, stay signed in. Owners rename the home with `PATCH /api/v1/home`. The request body of `PATCH /me` is never logged (it may hold a password).
 - Anyone can delete their own account with their password (`POST /api/v1/me/delete`), except the
   last owner: a home always keeps at least one owner.
 - Every rule is enforced by the server, in one place, under a database lock, so two people acting
@@ -195,6 +196,8 @@ expectations:
 | `POST /api/v1/auth/login` | no | 200 |
 | `POST /api/v1/auth/logout` | bearer | 204, revokes the token on the server |
 | `GET /api/v1/me` | bearer | 200, `user` and `home` (`server_id`, `name`, `role`) |
+| `PATCH /api/v1/me` | bearer | 200 like `GET /me`; body with any of `name`, `email`, `phone` (null or "" removes it), `current_password`. An email change needs `current_password`: 422 on `current_password` when missing, 403 `wrong_password`, 409 `email_taken` |
+| `PATCH /api/v1/home` | owner | 200 `{server_id, name, role}`, body `{name}`; 403 `forbidden` for members |
 | `POST /api/v1/me/delete` | bearer | 204, body `{password}`; deletes your own account. 403 `wrong_password`, 409 `last_owner` |
 | `GET /api/v1/members` | owner | 200, everyone in the home with the `actions` you may take on each |
 | `PATCH /api/v1/members/{user_id}` | owner | 200, body `{role}`; make a member an owner, or step yourself down |

@@ -1,4 +1,4 @@
-// ServerScreen with the REAL stores and navigator (the unit tests mock switchToServer, so they
+// ServerScreen with the REAL stores and navigator (the unit tests mock openServer, so they
 // cannot see what happens when the signed-in stack unmounts mid-switch).
 //
 // Tests named "KNOWN BUG" use it: they state the behaviour the design asks for and pass
@@ -10,7 +10,7 @@ import * as Keychain from 'react-native-keychain';
 
 import { queryClient } from '../../src/api/queryClient';
 import type { AuthOut } from '../../src/api/types';
-import { getSession } from '../../src/auth/tokenStorage';
+import { getToken } from '../../src/auth/tokenStorage';
 import RootNavigator from '../../src/navigation/RootNavigator';
 import ServerScreen from '../../src/screens/ServerScreen';
 import { E11, E9 } from '../../src/server/messages';
@@ -56,6 +56,19 @@ function installFetch() {
       return apiResponse(200, { product: 'smart-home-server', api_version: 1, server_id: id });
     }
     if (url.endsWith('/api/v1/auth/logout')) return apiResponse(204);
+    if (url.endsWith('/api/v1/me')) {
+      const id = url.startsWith(URL_B) ? ID_B : ID_A;
+      return headers.Authorization
+        ? apiResponse(200, {
+            user: AUTH.user,
+            home: {
+              server_id: id,
+              name: id === ID_B ? 'Second Home' : "Asha's Home",
+              role: 'owner',
+            },
+          })
+        : apiResponse(401, { error: { code: 'not_authenticated', message: 'x' } });
+    }
     return apiResponse(404);
   }) as unknown as typeof fetch;
 }
@@ -114,38 +127,23 @@ beforeEach(() => {
   installFetch();
 });
 
-describe('Switch server: failure to save after the old session was ended', () => {
-  it('E9: the user ends up signed out on the OLD server, with the token revoked and deleted', async () => {
+describe('Switch server: failure to save', () => {
+  it('E9: the user stays on the OLD server, still signed in, with nothing revoked', async () => {
     await signedInOnA();
     const restore = breakServerListWrites();
     try {
       await openSwitchAndRegister('192.168.1.30:8000');
-      await waitFor(() => expect(useAuthStore.getState().status).toBe('signedOut'));
+      expect(await screen.findByText(E9)).toBeOnTheScreen();
     } finally {
       restore();
     }
-    // Safe: logout went to A with A's token, nothing carrying a token went to B, token deleted.
-    const logoutCall = sent.find((s) => s.url === `${URL_A}/api/v1/auth/logout`);
-    expect(logoutCall?.auth).toBe('Bearer tok-A');
+    // Safe: nothing was revoked, nothing carrying a token went to B, A's sign-in is untouched.
+    expect(sent.some((s) => s.url.endsWith('/auth/logout'))).toBe(false);
     expect(sent.filter((s) => s.url.startsWith(URL_B) && s.auth)).toEqual([]);
-    await expect(getSession()).resolves.toBeNull();
+    await expect(getToken(ID_A)).resolves.toBe('tok-A');
     expect(useServerStore.getState().activeServerId).toBe(ID_A);
-    expect(await screen.findByText('Welcome back')).toBeOnTheScreen(); // Login for A
-  });
-
-  it('KNOWN BUG: E9 is shown to the user after a failed switch (design 8.3: "sees its Login page with the error")', async () => {
-    await signedInOnA();
-    const restore = breakServerListWrites();
-    try {
-      await openSwitchAndRegister('192.168.1.30:8000');
-      await waitFor(() => expect(useAuthStore.getState().status).toBe('signedOut'));
-      await act(async () => {
-        await new Promise((r) => setTimeout(r, 50));
-      });
-      expect(screen.getByText(E9)).toBeOnTheScreen();
-    } finally {
-      restore();
-    }
+    expect(useAuthStore.getState()).toMatchObject({ status: 'signedIn', token: 'tok-A' });
+    expect(screen.queryByText('Welcome back')).toBeNull();
   });
 
   it('KNOWN BUG: hitting the 20-server cap (E11) must not sign the user out of the current server', async () => {
@@ -221,13 +219,15 @@ describe('Switch server: leaving the page while the check runs', () => {
 });
 
 describe('Switch server: happy path through the real navigator', () => {
-  it('registers a second server: Login for B, the old token revoked, B sees no token', async () => {
+  it('registers a second server: Login for B, the old sign-in kept, B sees no token', async () => {
     await signedInOnA();
     await openSwitchAndRegister('192.168.1.30:8000');
     expect(await screen.findByText('Welcome back')).toBeOnTheScreen();
     expect(screen.getByText('Server: http://192.168.1.30:8000')).toBeOnTheScreen();
     expect(useServerStore.getState().activeServerId).toBe(ID_B);
     expect(sent.filter((s) => s.url.startsWith(URL_B) && s.auth)).toEqual([]);
+    expect(sent.some((s) => s.url.endsWith('/auth/logout'))).toBe(false);
+    await expect(getToken(ID_A)).resolves.toBe('tok-A');
     const ids = useServerStore.getState().servers.map((s) => s.id);
     expect(ids).toEqual(expect.arrayContaining([ID_A, ID_B]));
   });
@@ -309,5 +309,63 @@ describe('First run and Change server through the real navigator', () => {
         .servers.map((s) => s.id)
         .sort(),
     ).toEqual([ID_A, ID_B].sort());
+  });
+});
+
+describe('Switching between two signed-in servers through the real navigator', () => {
+  it('lands on the other server Home, with no Switch server page left on the stack, and back again', async () => {
+    await signedInOnA();
+    const now = '2026-12-11T10:00:00Z';
+    useServerStore.setState({
+      servers: [
+        ...useServerStore.getState().servers,
+        { id: ID_B, baseUrl: URL_B, homeName: 'Second Home', addedAt: now, lastUsedAt: now },
+      ],
+    });
+    await Keychain.setGenericPassword(ID_B, 'tok-B', { service: `smart-home.session.${ID_B}` });
+    await renderWithProviders(<RootNavigator />);
+    await fireEvent.press(await screen.findByTestId('button-switch-server'));
+    await fireEvent.press(await screen.findByTestId(`server-row-${ID_B}`));
+    await waitFor(() => expect(useServerStore.getState().activeServerId).toBe(ID_B));
+    expect(await screen.findByTestId('server-card')).toBeOnTheScreen();
+    expect(await screen.findByText('Second Home')).toBeOnTheScreen();
+    expect(screen.queryByTestId('input-server-address')).toBeNull();
+    expect(screen.queryByText('Welcome back')).toBeNull();
+    expect(useAuthStore.getState()).toMatchObject({ status: 'signedIn', tokenServerId: ID_B });
+
+    await fireEvent.press(screen.getByTestId('button-switch-server'));
+    await fireEvent.press(await screen.findByTestId(`server-row-${ID_A}`));
+    await waitFor(() => expect(useServerStore.getState().activeServerId).toBe(ID_A));
+    expect(await screen.findByText("Asha's Home")).toBeOnTheScreen();
+    expect(screen.queryByTestId('input-server-address')).toBeNull();
+    expect(useAuthStore.getState()).toMatchObject({ status: 'signedIn', tokenServerId: ID_A });
+    expect(sent.some((s) => s.url.endsWith('/auth/logout'))).toBe(false);
+  });
+
+  it('an ended sign-in on the other server opens its Login with the notice', async () => {
+    await signedInOnA();
+    const now = '2026-12-11T10:00:00Z';
+    useServerStore.setState({
+      servers: [
+        ...useServerStore.getState().servers,
+        { id: ID_B, baseUrl: URL_B, homeName: 'Second Home', addedAt: now, lastUsedAt: now },
+      ],
+    });
+    await Keychain.setGenericPassword(ID_B, 'tok-B', { service: `smart-home.session.${ID_B}` });
+    const original = (globalThis.fetch as jest.Mock).getMockImplementation();
+    (globalThis.fetch as jest.Mock).mockImplementation(async (url: string, init: RequestInit) => {
+      if (url === `${URL_B}/api/v1/me`) {
+        sent.push({ url, auth: (init.headers as Record<string, string>).Authorization });
+        return apiResponse(401, { error: { code: 'not_authenticated', message: 'x' } });
+      }
+      return original?.(url, init);
+    });
+    await renderWithProviders(<RootNavigator />);
+    await fireEvent.press(await screen.findByTestId('button-switch-server'));
+    await fireEvent.press(await screen.findByTestId(`server-row-${ID_B}`));
+    expect(await screen.findByText(/Your sign-in to Second Home has ended/)).toBeOnTheScreen();
+    expect(screen.getByText('Welcome back')).toBeOnTheScreen();
+    await expect(getToken(ID_B)).resolves.toBeNull();
+    await expect(getToken(ID_A)).resolves.toBe('tok-A');
   });
 });

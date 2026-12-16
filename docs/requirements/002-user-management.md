@@ -21,9 +21,17 @@ In scope:
    - Actions a user is not allowed to take are not offered, and when something is refused the reason is shown
      in plain words (for example "A home needs at least one owner.").
 
+8. Edit my details (added 2026-12-16):
+   - Every user can edit their own name, email and phone from the Account page.
+   - Phone uses the same country dropdown and length rules as registration, and can be cleared.
+   - Changing the email asks for the current password, because the email is used to sign in. An email already used
+     by another account shows a clear error.
+   - Owners can also rename the home from the Account page. Members see the home name but cannot change it.
+   - The new details show straight away on the Account page and the Dashboard.
+
 Out of scope (later stages):
 - Inviting people, approving new members, per-member camera permissions.
-- Editing name, email, phone or password; password reset.
+- Changing the password; password reset.
 - An audit log of member changes.
 
 Acceptance criteria:
@@ -38,6 +46,10 @@ Acceptance criteria:
   The setting is kept when the server restarts.
 - A member cannot see the Members page or the Registration switch, and the server refuses every owner-only action
   from a member, even if called directly.
+- A user can change their own name, email and phone; the change shows straight away. A wrong-length phone, a
+  blank name or an email already in use shows a clear error and nothing changes.
+- Changing the email needs the current password; a wrong password changes nothing.
+- An owner can rename the home; a member cannot, and the server refuses it.
 - Every rule above is enforced by the server, not only hidden in the app.
 - Works on Android.
 

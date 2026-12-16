@@ -1,5 +1,6 @@
 """This server's identity and home name (the one-row server_settings table, ADR 0005)."""
 
+import uuid
 from datetime import datetime
 from typing import Literal
 
@@ -8,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.config import Settings
 from app.core.errors import AppError
-from app.models import ServerSettings
+from app.models import HomeMember, ServerSettings
 from app.schemas.home import HomeOut
 
 
@@ -77,3 +78,29 @@ async def load_server_settings(engine: AsyncEngine) -> ServerSettings:
     """Read the settings row once at start-up. Raises ServerSettingsMissingError if absent."""
     async with AsyncSession(engine, expire_on_commit=False) as db:
         return await get_server_settings(db)
+
+
+async def rename_home(db: AsyncSession, caller_id: uuid.UUID, name: str, now: datetime) -> HomeOut:
+    """Set the home name under the household lock; the caller must still be an owner."""
+    from app.services import member_service  # local: member_service imports this module
+
+    await member_service.lock_household(db)
+    role = (
+        await db.execute(select(HomeMember.role).where(HomeMember.user_id == caller_id))
+    ).scalar_one_or_none()
+    if role is None:
+        await db.rollback()
+        raise AppError(
+            "not_authenticated",
+            "Please sign in again.",
+            401,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if role != "owner":
+        await db.rollback()
+        raise member_service.forbidden()
+    await db.execute(
+        update(ServerSettings).where(ServerSettings.id == 1).values(home_name=name, updated_at=now)
+    )
+    await db.commit()
+    return build_home_out(await get_server_settings(db), "owner")

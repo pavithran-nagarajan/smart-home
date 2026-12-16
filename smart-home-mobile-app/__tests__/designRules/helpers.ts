@@ -53,6 +53,10 @@ function isFillingBackdrop(style: Style): boolean {
   );
 }
 
+/** A host node the user can press, with or without an accessibility role. */
+const isPressable = (node: Node): boolean =>
+  'onClick' in node.props || typeof node.props.onPress === 'function';
+
 function describe(node: Node): string {
   const label = node.props.accessibilityLabel ?? node.props.testID ?? '';
   return `${String(node.type)}[${roleOf(node) ?? 'no role'}] ${label}`;
@@ -76,7 +80,7 @@ export function assertTouchTargets(root: Node): void {
     const isInput = node.type === 'TextInput';
     const isSwitch = role === 'switch' && typeof node.props.onTintColor !== 'undefined';
     const isControl =
-      isInput || (role !== undefined && INTERACTIVE_ROLES.has(role)) || 'onClick' in node.props;
+      isInput || (role !== undefined && INTERACTIVE_ROLES.has(role)) || isPressable(node);
     if (!isControl) continue;
     // A core Switch is checked through its parent: the Toggle wrapper holds the 48 x 48 box.
     const target = isSwitch && node.parent ? node.parent : node;
@@ -104,7 +108,7 @@ function filledButtons(root: Node, theme: Theme): { outside: Node[]; modals: Nod
     }
     if (
       typeof node.type === 'string' &&
-      roleOf(node) === 'button' &&
+      (roleOf(node) === 'button' || isPressable(node)) &&
       fills.has(flat(node).backgroundColor as string)
     ) {
       bucket.push(node);
@@ -130,12 +134,12 @@ export function assertAtMostOnePrimary(root: Node, theme: Theme): void {
   }
 }
 
-/** Every text is drawn in an Inter face or an icon face. */
+/** Every text and text input is drawn in an Inter face or an icon face. */
 export function assertInterOnly(root: Node): void {
   const allowed = new Set<string>([...INTER_FAMILIES, ICON_FAMILY, ICON_FAMILY_FILLED]);
   const failures: string[] = [];
   for (const node of hostNodes(root)) {
-    if (node.type !== 'Text') continue;
+    if (node.type !== 'Text' && node.type !== 'TextInput') continue;
     const family = flat(node).fontFamily;
     if (typeof family !== 'string' || !allowed.has(family)) {
       failures.push(`${String(family)}: ${describe(node)}`);

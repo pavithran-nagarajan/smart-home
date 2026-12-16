@@ -1,0 +1,179 @@
+# E2E: edit my details. Needs the members test API on port 8003. A member changes the name, the
+# phone (India length error, Singapore number, then removed) and the email (an existing email,
+# a wrong password, then the right one), and signs in again with the new email.
+# Never clears app data.
+appId: com.smarthome.app
+env:
+  ADDRESS: 'localhost:8003'
+  PASSWORD: E2e-password-123
+---
+- evalScript: ${output.newName = 'E2E Renamed ' + Date.now()}
+- evalScript: ${output.newEmail = 'e2e.edited.' + Date.now() + '@example.com'}
+- runFlow: subflows/launch-clean.yaml
+- runFlow:
+    file: subflows/use-server.yaml
+    env:
+      ADDRESS: ${ADDRESS}
+- runScript:
+    file: scripts/members-api.js
+    env:
+      MODE: seed
+      COUNT: '1'
+      PASSWORD: ${PASSWORD}
+- runFlow:
+    file: subflows/sign-in.yaml
+    env:
+      EMAIL: ${output.m1Email}
+      PASSWORD: ${PASSWORD}
+- tapOn:
+    id: 'card-account'
+- assertVisible: 'Your details'
+# Name.
+- tapOn:
+    id: 'button-edit-details'
+- assertVisible: 'Edit details'
+- runFlow:
+    file: subflows/clear-field.yaml
+    env:
+      FIELD_ID: 'input-name'
+- inputText: ${output.newName}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: 'button-save-changes'
+- tapOn:
+    id: 'button-save-changes'
+- extendedWaitUntil:
+    visible: ${output.newName}
+    timeout: 20000
+# The greeting on Home follows at once.
+- pressKey: Back
+- assertVisible: 'Good (morning|afternoon|evening), E2E'
+- tapOn:
+    id: 'card-account'
+# India with 9 digits shows the length error.
+- tapOn:
+    id: 'button-edit-details'
+- tapOn:
+    id: 'input-phone-optional'
+- inputText: '812345678'
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: 'button-save-changes'
+- tapOn:
+    id: 'button-save-changes'
+- extendedWaitUntil:
+    visible: 'Enter a 10-digit phone number for India.'
+    timeout: 10000
+# Singapore with 8 digits saves.
+- scrollUntilVisible:
+    element:
+      id: 'input-phone-optional'
+- tapOn: "Country code, India \\+91"
+- tapOn: "Singapore \\+65"
+- runFlow:
+    file: subflows/clear-field.yaml
+    env:
+      FIELD_ID: 'input-phone-optional'
+- inputText: '81234567'
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: 'button-save-changes'
+- tapOn:
+    id: 'button-save-changes'
+- extendedWaitUntil:
+    visible: '\+65 81234567'
+    timeout: 20000
+# Clearing the number removes it.
+- tapOn:
+    id: 'button-edit-details'
+- runFlow:
+    file: subflows/clear-field.yaml
+    env:
+      FIELD_ID: 'input-phone-optional'
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: 'button-save-changes'
+- tapOn:
+    id: 'button-save-changes'
+- extendedWaitUntil:
+    visible: 'Not added'
+    timeout: 20000
+# Email: another account's email is refused.
+- tapOn:
+    id: 'button-edit-details'
+- runFlow:
+    file: subflows/clear-field.yaml
+    env:
+      FIELD_ID: 'input-email'
+- inputText: ${output.ownerEmail}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: 'input-current-password'
+- tapOn:
+    id: 'input-current-password'
+- inputText: ${PASSWORD}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: 'button-save-changes'
+- tapOn:
+    id: 'button-save-changes'
+- extendedWaitUntil:
+    visible: 'An account with this email already exists.'
+    timeout: 20000
+# A new email with a wrong password.
+- scrollUntilVisible:
+    element:
+      id: 'input-email'
+- runFlow:
+    file: subflows/clear-field.yaml
+    env:
+      FIELD_ID: 'input-email'
+- inputText: ${output.newEmail}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: 'input-current-password'
+- runFlow:
+    file: subflows/clear-field.yaml
+    env:
+      FIELD_ID: 'input-current-password'
+- inputText: 'not-the-password-1'
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: 'button-save-changes'
+- tapOn:
+    id: 'button-save-changes'
+- extendedWaitUntil:
+    visible: 'That password is incorrect.'
+    timeout: 20000
+# The right password saves it.
+- runFlow:
+    file: subflows/clear-field.yaml
+    env:
+      FIELD_ID: 'input-current-password'
+- inputText: ${PASSWORD}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: 'button-save-changes'
+- tapOn:
+    id: 'button-save-changes'
+- extendedWaitUntil:
+    visible: ${output.newEmail}
+    timeout: 20000
+# Sign in again with the new email.
+- pressKey: Back
+- runFlow: subflows/logout.yaml
+- runFlow:
+    file: subflows/sign-in.yaml
+    env:
+      EMAIL: ${output.newEmail}
+      PASSWORD: ${PASSWORD}
+- assertVisible: 'Good (morning|afternoon|evening), E2E'

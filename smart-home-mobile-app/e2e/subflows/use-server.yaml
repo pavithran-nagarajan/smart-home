@@ -1,5 +1,7 @@
 # From the Login screen: make ADDRESS (for example localhost:8003) the active server through
-# Change server, but only if "Server: http://${ADDRESS}" is not already showing.
+# Change server, but only if "Server: http://${ADDRESS}" is not already showing, and end on Login
+# for ADDRESS. Sign-ins now persist per server, so choosing a server that is still signed in
+# opens its Home directly; this flow then logs out of it.
 # Does not clear app data and does not touch other saved servers. Needs env ADDRESS.
 appId: com.smarthome.app
 ---
@@ -9,6 +11,9 @@ appId: com.smarthome.app
     commands:
       - tapOn:
           id: 'button-change-server'
+      - scrollUntilVisible:
+          element:
+            id: 'input-server-address'
       - tapOn:
           id: 'input-server-address'
       - inputText: ${ADDRESS}
@@ -16,5 +21,10 @@ appId: com.smarthome.app
       - tapOn:
           id: 'button-register-my-server'
       - extendedWaitUntil:
-          visible: 'Server: http://${ADDRESS}'
+          visible: 'Server: http://${ADDRESS}|Good (morning|afternoon|evening).*'
           timeout: 30000
+- runFlow:
+    when:
+      visible: 'Good (morning|afternoon|evening).*'
+    file: logout.yaml
+- assertVisible: 'Server: http://${ADDRESS}'

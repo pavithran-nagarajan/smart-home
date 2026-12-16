@@ -24,7 +24,7 @@ export type AppStackParamList = {
   SwitchServer: undefined;
   Members: undefined;
   Account: undefined;
-  DesignPreview: undefined;
+  EditDetails: undefined;
 };
 
 /** Props of a tab screen: its own tab navigation plus the signed-in stack above it. */

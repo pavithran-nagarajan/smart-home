@@ -24,6 +24,8 @@ env:
 - assertVisible: 'Automations are coming soon'
 - tapOn:
     id: 'tab-settings'
+# The design preview is gone: no Developer section.
+- assertNotVisible: 'Developer'
 # Choose Light.
 - tapOn:
     id: 'theme-option-light'

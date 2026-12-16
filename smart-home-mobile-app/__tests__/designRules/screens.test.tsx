@@ -10,6 +10,7 @@ import type { MemberOut, MeOut } from '../../src/api/types';
 import AccountScreen from '../../src/screens/AccountScreen';
 import AutomationsScreen from '../../src/screens/AutomationsScreen';
 import DashboardScreen from '../../src/screens/DashboardScreen';
+import EditDetailsScreen from '../../src/screens/EditDetailsScreen';
 import LoginScreen from '../../src/screens/LoginScreen';
 import MembersScreen from '../../src/screens/MembersScreen';
 import RegisterScreen from '../../src/screens/RegisterScreen';
@@ -34,7 +35,7 @@ import { assertAtMostOnePrimary, assertInterOnly, assertTouchTargets } from './h
 
 // Every screen state of design 003, 6.2, rendered in both themes and checked for the three
 // design rules: 48 x 48 touch targets, at most one filled primary button per surface, and Inter
-// (or the icon font) for all text. The design preview is exempt: it is a catalogue.
+// (or the icon font) for all text.
 
 const SERVER_B = '7d1f2a3b-1111-4222-8333-444455556666';
 const OWNER_ME: MeOut = {
@@ -244,13 +245,13 @@ const STATES: State[] = [
     ready: () => screen.findByTestId('screen-automations'),
   },
   {
-    name: 'Settings (owner, development build)',
+    name: 'Settings (owner)',
     setup: () => {
       seedSignedIn();
       queryClient.setQueryData(ME_QUERY_KEY, OWNER_ME);
     },
     ui: () => withNav(SettingsScreen as ComponentType<ComponentProps<typeof SettingsScreen>>),
-    ready: () => screen.findByTestId('settings-design-preview'),
+    ready: () => screen.findByTestId('screen-settings'),
   },
   {
     name: 'Members (list with actions)',
@@ -294,6 +295,83 @@ const STATES: State[] = [
       await fireEvent.press(screen.getByTestId('button-delete-my-account'));
       await screen.findByText('Delete your account?');
     },
+  },
+  {
+    name: 'Account (owner, details and Rename)',
+    setup: () => {
+      seedSignedIn();
+      queryClient.setQueryData(ME_QUERY_KEY, OWNER_ME);
+      queryClient.setQueryData(MEMBERS_QUERY_KEY, { members: [asha, sam], owner_count: 2 });
+    },
+    ui: () => withNav(AccountScreen as ComponentType<ComponentProps<typeof AccountScreen>>),
+    ready: () => screen.findByTestId('button-rename-home'),
+  },
+  {
+    name: 'Account (rename sheet open)',
+    setup: () => {
+      seedSignedIn();
+      queryClient.setQueryData(ME_QUERY_KEY, OWNER_ME);
+      queryClient.setQueryData(MEMBERS_QUERY_KEY, { members: [asha, sam], owner_count: 2 });
+    },
+    ui: () => withNav(AccountScreen as ComponentType<ComponentProps<typeof AccountScreen>>),
+    ready: () => screen.findByTestId('button-rename-home'),
+    after: async () => {
+      await fireEvent.press(screen.getByTestId('button-rename-home'));
+      await screen.findByText('Rename your home');
+      await fireEvent.changeText(screen.getByTestId('input-home-name'), '   ');
+      await fireEvent.press(screen.getByTestId('button-save-home-name'));
+      await screen.findByText('Enter a name for your home.');
+    },
+  },
+  {
+    name: 'Edit details (no phone)',
+    setup: () => {
+      seedSignedIn();
+      queryClient.setQueryData(ME_QUERY_KEY, {
+        ...OWNER_ME,
+        user: { ...OWNER_ME.user, phone: null },
+      });
+    },
+    ui: (s) => inStack(EditDetailsScreen as ComponentType<never>, s),
+    ready: () => screen.findByTestId('button-save-changes'),
+  },
+  {
+    name: 'Edit details (with errors)',
+    setup: () => {
+      seedSignedIn();
+      queryClient.setQueryData(ME_QUERY_KEY, OWNER_ME);
+    },
+    ui: (s) => inStack(EditDetailsScreen as ComponentType<never>, s),
+    ready: () => screen.findByTestId('button-save-changes'),
+    after: async () => {
+      await fireEvent.changeText(screen.getByTestId('input-name'), '');
+      await fireEvent.changeText(screen.getByTestId('input-phone-optional'), '12');
+      await fireEvent.press(screen.getByTestId('button-save-changes'));
+      await screen.findByText('Enter your name.');
+    },
+  },
+  {
+    name: 'Edit details (email changed, password field shown)',
+    setup: () => {
+      seedSignedIn();
+      queryClient.setQueryData(ME_QUERY_KEY, OWNER_ME);
+    },
+    ui: (s) => inStack(EditDetailsScreen as ComponentType<never>, s),
+    ready: () => screen.findByTestId('button-save-changes'),
+    after: async () => {
+      await fireEvent.changeText(screen.getByTestId('input-email'), 'new@example.com');
+      await screen.findByTestId('input-current-password');
+      await fireEvent.press(screen.getByTestId('button-save-changes'));
+      await screen.findByText('Enter your current password to change your email.');
+    },
+  },
+  {
+    name: 'Server (switch, Remove buttons)',
+    setup: () => {
+      seedSignedIn();
+    },
+    ui: (s) => inStack(SwitchServerScreen as ComponentType<never>, s),
+    ready: () => screen.findByTestId('button-remove-server-' + TEST_SERVER_ID),
   },
   {
     name: 'Splash',

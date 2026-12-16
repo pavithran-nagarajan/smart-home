@@ -4,6 +4,7 @@ Requirement: [docs/requirements/003-ui-design-system.md](../requirements/003-ui-
 Also reads: [000 Product goals](../requirements/000-product-goals.md), [001](../requirements/001-user-registration.md), [002](../requirements/002-user-management.md), [requirements README](../requirements/README.md), [design 001](001-user-registration.md) (screens, strings, testIDs), [design 002](002-user-management.md) (Members, Account, strings in 8.10)
 ADRs: [0009 Theme tokens and preference storage](../adr/0009-theme-tokens-and-preference-storage.md) (new), [0010 Bundled Inter and Material Symbols font](../adr/0010-bundled-inter-and-material-symbols-font.md) (new), [0011 Bottom tabs inside the signed-in stack](../adr/0011-bottom-tabs-inside-the-signed-in-stack.md) (new)
 Status: Draft for review. Date: 2026-12-15. Built on HEAD 2e4919b (design 002 tasks U1 to U17 done).
+Updated 2026-12-16 for requirement section 6a (fixes after the first review): see **section 14** and tasks **V16 to V19**. The design preview is removed; text about it is marked **Superseded (2026-12-16)**.
 
 Mobile only. No API, server, database, WebSocket or MQTT change. Nothing here goes beyond SQLite.
 
@@ -297,7 +298,7 @@ Common rules for every component:
 | `AppText` (`src/components/AppText.tsx`) | `variant: TypeVariant = 'body'`, `color: TextColor = 'textPrimary'` (`textPrimary \| textSecondary \| primaryText \| alertText \| onPrimaryFill \| onAlertFill \| soonText` or `` `state.${StateKey}` `` mapped to `stateText`), plus `TextProps` without `style` font keys | Applies `type[variant]` and the colour, and sets `maxFontSizeMultiplier`. Accepts `style` for layout only (margins and alignment). The only file allowed to import `Text` from react-native besides `Icon` |
 | `Icon` | `name: IconName`, `filled?: boolean`, `color?: TextColor \| 'state.*'` (default `textPrimary`) | Renders `<Text>` with family `MaterialSymbolsRounded` or `…Filled`, `fontSize: size.icon`, `lineHeight: size.icon`, `allowFontScaling={false}`, `accessible={false}`, `importantForAccessibility="no"`. Always 24 |
 | `IconButton` | `icon`, `onPress`, `accessibilityLabel` (required), `variant: 'plain' \| 'tonal' = 'plain'`, `loading?`, `disabled?`, `testID?`, `filled?` | 48 × 48, `radius.pill`; tonal has a `surface` background (with `outline` border). Role `button`. Loading shows an `ActivityIndicator` in `primaryText` |
-| `Toggle` | `value`, `onValueChange`, `accessibilityLabel`, `tone: 'primary' \| StateKey = 'primary'`, `disabled?`, `testID?` | Core `Switch` inside a 48 × 48 centred `View`. Track: on = `primary` (tone primary) or `state[tone]`; off = `outlineStrong` (tone primary) or `state.deviceOff` (device tones). Thumb `thumb`. Role `switch`, `accessibilityState { checked, disabled }`. The only file allowed to import `Switch` |
+| `Toggle` | `value`, `onValueChange`, `accessibilityLabel`, `tone: 'primary' \| StateKey = 'primary'`, `disabled?`, `testID?` | Core `Switch` inside a 48 × 48 centred `View`. Track: on = `primary` (tone primary) or `stateText[tone]` (device tones; same as `state[tone]` in dark, a darker shade in light so it is 3:1 on the surface); off = `outlineStrong` (all tones). Exported `toggleTrackColors(theme, tone)` gives both. Thumb `thumb`. Role `switch`, `accessibilityState { checked, disabled }`. The only file allowed to import `Switch` |
 | `Card` | `children`, `padded = true`, `style?` (layout only), `testID?`, `glow?: StateKey` | `surface`, `radius.card`, `border.hairline` `outline` border, `padding space.md`, `boxShadow elevation.card`. With `glow`, the border becomes `state[glow]` and `boxShadow` becomes `glow[glow]` |
 | `SectionHeader` | `title` | `AppText cardTitle`, role `header`, `marginTop space.lg`, `marginBottom space.sm` |
 | `IconTile` | `icon`, `tone: 'neutral' \| 'primary' \| StateKey`, `filled?`, `large?` | 40 × 40 (`large`: 56), `radius.tile`. Neutral: `surfaceRaised` with a `textSecondary` icon. Primary: `surfaceRaised` with a `primaryText` icon. State: `stateContainer` with a `stateText` icon. Decorative (not accessible) |
@@ -370,7 +371,7 @@ No new native modules: `PanResponder`, `View` transforms and core `Switch` only.
 | booting | none | `SplashScreen` |
 | noServer | ServerSetupStack (unchanged) | `ServerSetup` |
 | signedOut | AuthStack (unchanged) | `Login`, `Register`, `ChangeServer` |
-| signedIn | AppStack | **`Main`** (tabs, `headerShown: false`), `SwitchServer`, `Members`, `Account`, `DesignPreview` (only when `__DEV__`) |
+| signedIn | AppStack | **`Main`** (tabs, `headerShown: false`), `SwitchServer`, `Members`, `Account`. ~~`DesignPreview` (only when `__DEV__`)~~ **Superseded (2026-12-16):** removed, section 14.4 |
 
 `MainTabs` (`createBottomTabNavigator<MainTabParamList>()`):
 - `tabBar={props => <MainTabBar {...props}/>}`
@@ -393,14 +394,14 @@ HomeTabProps<T> = CompositeScreenProps<BottomTabScreenProps<MainTabParamList, T>
 ```
 - `Dashboard` disappears as a route name.
 - Every native stack uses `stackScreenOptions(theme)`. The existing titles stay: "Sign in", "Create account", "Change server", "Switch server", "Members", "Account". The new one is "Design preview".
-- `DesignPreview` is registered as `__DEV__ ? require('../screens/DesignPreviewScreen').default : null`, and the screen is added only when that is not null. Production Metro constant-folds `__DEV__`, so the module is not bundled.
+- **Superseded (2026-12-16):** ~~`DesignPreview` is registered as `__DEV__ ? require('../screens/DesignPreviewScreen').default : null`, and the screen is added only when that is not null. Production Metro constant-folds `__DEV__`, so the module is not bundled.~~ There is no DesignPreview route (section 14.4).
 
 ### 5.2 Where screens open
 | From | Action | Opens |
 | --- | --- | --- |
 | Home server card "Switch" | `navigation.navigate('SwitchServer')` | SwitchServer over the tabs |
 | Home "Members" / "Account" cards | `navigate('Members' / 'Account')` | Over the tabs; Back returns to Home |
-| Settings rows Account, Members, Switch server, Design preview | same navigate calls | Over the tabs; Back returns to Settings |
+| Settings rows Account, Members, Switch server (~~Design preview~~, removed 2026-12-16) | same navigate calls | Over the tabs; Back returns to Settings |
 | Account "Go to Members" | `navigate('Members')` | Unchanged |
 | Login "Change server" | unchanged | ChangeServer |
 
@@ -529,7 +530,7 @@ Everything else is unchanged.
    | Account | "Your details and account" | `person` | always | `settings-account` | Account |
    | Members | "Manage people and registration" | `group` | `me.home.role === 'owner'` | `settings-members` | Members |
    | Switch server | `displayAddress(activeServer.baseUrl)` | `swap_horiz` | always | `settings-switch-server` | SwitchServer |
-3. Development builds only (`__DEV__`): `SectionHeader "Developer"`, row "Design preview" / "Components in both themes", icon `palette`, testID `settings-design-preview`.
+3. **Superseded (2026-12-16, requirement 6a):** ~~Development builds only (`__DEV__`): `SectionHeader "Developer"`, row "Design preview" / "Components in both themes", icon `palette`, testID `settings-design-preview`.~~ Settings has no Developer section (section 14.4).
 
 No primary button on this screen.
 
@@ -579,6 +580,7 @@ Behaviour and strings unchanged (design 002, 8.8). Layout:
 - **Sheet**: `BottomSheet` with its text, `ErrorBanner`, `TextField` "Password", `PrimaryButton danger` "Delete my account" and link "Cancel". Unchanged testIDs.
 
 ### 7.10 Design preview (development only, `DesignPreviewScreen.tsx`, testID `screen-design-preview`)
+**Superseded (2026-12-16, requirement 6a): the screen is deleted (section 14.4). Kept below only for the history of V13.**
 - At the top, a `RoomTabs`-style switcher "Dark" / "Light" (local state). The content below is wrapped in `<ThemeProvider scheme={chosen}>`, so the preview can show either theme without changing the saved choice.
 - Sections (each a `SectionHeader`):
   1. Colours: swatches of every colour token, with name and hex.
@@ -609,7 +611,7 @@ Greeting `Good morning` / `Good afternoon` / `Good evening`; `Your home server`;
 ## 8. Security notes
 - No API, token, server URL or credential handling changes. The theme file holds only `{ v, theme }`: no personal data, not in the keychain (ADR 0009).
 - Fonts and icons are bundled. The app never fetches fonts or icons from the network, so it works offline, and Google Fonts never sees the household's IP address.
-- The design preview is not registered (and not bundled) in release builds (`__DEV__` is constant-folded).
+- ~~The design preview is not registered (and not bundled) in release builds (`__DEV__` is constant-folded).~~ Superseded (2026-12-16): the design preview no longer exists (section 14.4).
 - The server card shows `displayAddress`, which keeps `http://` visible (design 001 decision: the user can see an unencrypted connection). See Q2.
 - "Offline" is shown only from the app's own `/me` attempts. No new endpoint is called and the home is not probed.
 - The neutral status banner never claims the home is secure without sensors (requirement 6, and the user's explicit choice).
@@ -823,3 +825,85 @@ Each task ends with `npx tsc --noEmit && npx eslint . && npx prettier --check . 
 - Done when:
   - All 16 flows pass on `emulator-5554` against the three test APIs, and the six members flows pass a second run.
   - The manual checks in section 10 are done on the phone and reported, including the navigation-bar icon check (if it fails, report it; the fix waits for a rebuild, section 12).
+
+---
+
+## 14. Fixes after the first review (requirement section 6a, added 2026-12-16)
+
+Mobile only, JavaScript only: no dependency, no native change, no rebuild. Behaviour, strings and testIDs stay as
+they are except where this section says so.
+
+### 14.1 "Soon" badge vertically centred
+- **Cause (found in the code).** `Pill` sets `alignSelf: 'flex-start'` (so a pill never stretches in a column). Inside
+  `ListRow`, whose row uses `alignItems: 'center'`, that `alignSelf` overrides the row's centring and pins the pill to
+  the top of the 72 dp row. The same happens to the "Current" pill on the server page.
+- **Fix.** `ListRow` wraps every trailing element (chevron, Soon pill, custom node) in one `View` with
+  `alignSelf: 'center'`, `justifyContent: 'center'`, `alignItems: 'flex-end'`, and `testID={testID ? \`${testID}-trailing\` : undefined}`.
+  `Pill` is unchanged, because the Members name row relies on its `flex-start`.
+- Home's three Security rows get testIDs `security-cameras`, `security-door-sensors`, `security-recent-alerts` (so the
+  trailing wrapper is testable); their accessibility labels are unchanged.
+
+### 14.2 Bottom bar: centred icon and label, rounded pill centred behind the selected icon
+Target geometry (all from tokens):
+| Element | Style |
+| --- | --- |
+| Bar | `flexDirection: 'row'`, `alignItems: 'stretch'`, `minHeight size.tabBar`, `paddingBottom insets.bottom`, `surface`, top hairline `outline` (unchanged) |
+| Item (`Pressable`, role `tab`) | `flex: 1`, `minHeight size.touch`, `paddingVertical space.sm`, `alignItems: 'center'`, `justifyContent: 'center'` |
+| Pill (`View`, testID `tab-pill-{key}` e.g. `tab-pill-home`) | `width size.tabPillWidth` (64), `height size.tabPillHeight` (32), **`borderRadius radius.tabPill` (new token, 16 = half the pill height)**, `alignSelf: 'center'`, `alignItems: 'center'`, `justifyContent: 'center'`; `primaryContainer` when selected, transparent otherwise |
+| Icon | unchanged (24 dp, filled when selected) |
+| Label | `caption`, `marginTop space.xs`, `textAlign: 'center'`, `alignSelf: 'center'`, `numberOfLines={1}` |
+- `radius.pill` (999) is replaced **only here** by an exact half-height radius, so the shape does not depend on how
+  Android clamps an oversized radius.
+- **Diagnose before fixing.** The code already centres the item, so the developer first reproduces the "square block
+  at the left/top" on `emulator-5554` (dark and light), takes a screenshot and an `adb shell uiautomator dump`, notes the
+  bounds of `tab-home` and its pill, and writes the actual cause in the task report (for example a style overridden by
+  the tab navigator's wrapper, the radius clamp, or a stale bundle). The fix above is applied either way, and the report
+  says which part removed the defect.
+
+### 14.3 Server address on one line on the Home server card
+- The status `AppText` in `ServerCard` (both the connected/checking form and the offline form with its nested
+  "Offline" span) gets `numberOfLines={1}` and `ellipsizeMode="tail"`, and testID `server-card-status`. The text keeps
+  `flexShrink: 1` inside the status row; the title above it still wraps (the "titles never use `numberOfLines`" rule is
+  about titles, not this status line).
+- The status row's `accessibilityLabel` keeps the **full** address ("Connected to server {address}"), so TalkBack reads
+  what the ellipsis hides.
+
+### 14.4 Remove the design preview
+- Delete `src/screens/DesignPreviewScreen.tsx` and `__tests__/screens/DesignPreviewScreen.test.tsx`.
+- `RootNavigator`: remove the conditional `require` and the `DesignPreview` screen. `navigation/types.ts`: remove
+  `DesignPreview` from `AppStackParamList`.
+- `SettingsScreen`: remove the Developer section and its imports. `ui/messages.ts`: remove `DEVELOPER`,
+  `DESIGN_PREVIEW`, `DESIGN_PREVIEW_SUBTITLE`.
+- Tests: Settings asserts there is no "Developer" heading and no `settings-design-preview`; RootNavigator asserts no
+  `DesignPreview` route exists (replacing the "registered only when `__DEV__`" test); the design-rule screen test drops the
+  "DesignPreview is exempt" entry.
+- **Kept:** `DeviceCard`, `SceneChip`, `RoomTabs`, `BrightnessSlider`, `ThermostatDial`, `sliderMath` and their unit
+  tests. Requirement section 4 asked for them; they are simply not rendered on any screen until devices exist (requirement
+  section 7). The icon font is not regenerated (the unused glyphs cost a few kilobytes). `ThemeProvider`'s `scheme` prop
+  stays (tests use it).
+- `e2e/theme-and-tabs.yaml`: on Settings add `assertNotVisible: 'Developer'`.
+
+### 14.5 Test plan additions
+1. `ListRow`: the trailing wrapper exists for chevron, Soon and custom trailing, with `alignSelf: 'center'`; the row keeps `alignItems: 'center'`; the Soon pill renders inside the wrapper.
+2. `BottomNavBar`: each item has `alignItems`/`justifyContent: 'center'`; each pill has width 64, height 32, `borderRadius` 16 and `alignSelf: 'center'`; only the selected pill has `primaryContainer`; labels have `numberOfLines` 1.
+3. `ServerCard`: `server-card-status` has `numberOfLines` 1 and `ellipsizeMode` `'tail'` in all three states; the accessibility label still holds the full address.
+4. Settings, RootNavigator and design rules as in 14.4. `grep -rn "DesignPreview\|design-preview\|Design preview" src __tests__ e2e` finds nothing.
+5. Manual (with the tester run): Home in both themes, Soon pills centred; tab pills rounded and centred under each icon in both themes and at font scale 1.3; a long address (for example `https://homeserver.tailnet-abcdef.ts.net/smarthome`) on one line with "..." at font scale 1.0 and 1.3; Settings has no Developer section.
+
+### 14.6 Tasks (after V15; then rerun the tester on the whole of 003)
+
+**V16. Centre trailing elements in `ListRow`**
+- Files: `src/components/ListRow.tsx`, `src/screens/DashboardScreen.tsx` (row testIDs), `__tests__/components/sharedComponents.test.tsx` (or the existing ListRow test file).
+- Done when 14.5 item 1 passes and every existing ListRow, Dashboard, Settings and Server screen test passes unchanged.
+
+**V17. Bottom bar geometry**
+- Files: `src/theme/tokens.ts` (`radius.tabPill: 16`), `src/components/BottomNavBar.tsx`, `__tests__/components/sharedComponents.test.tsx` (BottomNavBar cases), `__tests__/theme/theme.test.ts` (new token).
+- Done when 14.5 item 2 passes, the existing navigation tests pass, and the developer's report contains the before and after screenshots (both themes) and the diagnosed cause (14.2).
+
+**V18. One-line address on the server card**
+- Files: `src/components/ServerCard.tsx`, its tests.
+- Done when 14.5 item 3 passes and the manual long-address check is reported.
+
+**V19. Remove the design preview**
+- Files: as listed in 14.4.
+- Done when 14.5 item 4 passes, `npx expo export --platform android` still builds, and `theme-and-tabs.yaml` passes with the new assertion.

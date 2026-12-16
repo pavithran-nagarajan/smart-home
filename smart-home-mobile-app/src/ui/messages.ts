@@ -62,8 +62,3 @@ export const THEME_SAVE_FAILED =
 export const SETTINGS_ACCOUNT_SUBTITLE = 'Your details and account';
 export const SETTINGS_MEMBERS_SUBTITLE = 'Manage people and registration';
 export const SWITCH_SERVER_TITLE = 'Switch server';
-
-// Development only
-export const DEVELOPER = 'Developer';
-export const DESIGN_PREVIEW = 'Design preview';
-export const DESIGN_PREVIEW_SUBTITLE = 'Components in both themes';

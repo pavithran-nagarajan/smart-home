@@ -12,3 +12,17 @@ export const E8 =
 export const E9 = "Couldn't save the server on this phone. Try again.";
 export const E10 = 'This address now belongs to a different server. Register it again below.';
 export const E11 = 'You can save up to 20 servers.';
+
+// Removing a saved server and opening one whose sign-in has ended (design 001-002 update, 4.10).
+export const REMOVE = 'Remove';
+export const removeLabel = (name: string): string => `Remove ${name}`;
+export const removeTitle = (name: string): string => `Remove ${name}?`;
+export const REMOVE_TEXT =
+  'This phone will forget this server and sign you out of it. Your account and everything on the server stay as they are.';
+export const REMOVE_ACTIVE_EXTRA = " You'll go back to the server list.";
+export const REMOVE_CANCEL = 'Cancel';
+export const REMOVE_CONFIRM = 'Yes, remove';
+export const REMOVING = 'Removing...';
+export const removedAnnouncement = (name: string): string => `${name} removed.`;
+export const sessionEndedNotice = (name: string): string =>
+  `Your sign-in to ${name} has ended. It may have expired, or your account may have been removed. Please sign in again.`;

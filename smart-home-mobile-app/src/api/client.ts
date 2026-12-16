@@ -43,6 +43,11 @@ export interface RequestOptions {
   auth?: boolean;
   /** Explicit server address, for the server check only. Requires `auth: false`. */
   baseUrl?: string;
+  /**
+   * A token for a server that is not the active one (the sign-in probe, and revoking a removed
+   * server). Requires an explicit `baseUrl` and `auth: false`. It never signs the user out.
+   */
+  session?: { serverId: string; token: string };
   timeoutMs?: number;
 }
 
@@ -88,6 +93,11 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (options.baseUrl !== undefined && auth) {
     throw new Error('An explicit baseUrl is only allowed together with auth: false.');
   }
+  if (options.session !== undefined && (options.baseUrl === undefined || auth)) {
+    throw new Error(
+      'An explicit session is only allowed with an explicit baseUrl and auth: false.',
+    );
+  }
   const activeServer = hooks.getActiveServer();
   const baseUrl = options.baseUrl ?? activeServer?.baseUrl;
   if (baseUrl === undefined) throw new NoServerError();
@@ -95,7 +105,9 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   // The token goes only to the server that issued it.
   let carriedSession: ClientSession | null = null;
-  if (auth) {
+  if (options.session !== undefined) {
+    headers.Authorization = `Bearer ${options.session.token}`;
+  } else if (auth) {
     const session = hooks.getSession();
     if (session && activeServer && session.serverId === activeServer.id) {
       headers.Authorization = `Bearer ${session.token}`;

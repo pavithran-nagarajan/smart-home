@@ -1,10 +1,15 @@
 import { makeStyles } from '../theme/makeStyles';
 import AppText from './AppText';
 
-export default function SectionHeader({ title }: { title: string }) {
+/** `flush` drops the outer margins, for a header placed in a row with a button that owns them. */
+export default function SectionHeader({ title, flush }: { title: string; flush?: boolean }) {
   const styles = useStyles();
   return (
-    <AppText variant="cardTitle" accessibilityRole="header" style={styles.header}>
+    <AppText
+      variant="cardTitle"
+      accessibilityRole="header"
+      style={flush ? undefined : styles.header}
+    >
       {title}
     </AppText>
   );

@@ -6,7 +6,7 @@ import { ME_QUERY_KEY } from '../../src/api/me';
 import { queryClient } from '../../src/api/queryClient';
 import type { AuthOut, MeOut } from '../../src/api/types';
 import DashboardScreen from '../../src/screens/DashboardScreen';
-import { getSession, setSession } from '../../src/auth/tokenStorage';
+import { getToken, setToken } from '../../src/auth/tokenStorage';
 import { useAuthStore } from '../../src/store/authStore';
 import { useServerStore } from '../../src/store/serverStore';
 import {
@@ -234,12 +234,12 @@ describe('DashboardScreen', () => {
     expect(init.method).toBe('POST');
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok-1');
     expect(useAuthStore.getState().token).toBeNull();
-    await expect(getSession()).resolves.toBeNull();
+    await expect(getToken(TEST_SERVER_ID)).resolves.toBeNull();
     expect(queryClient.getQueryData(ME_QUERY_KEY)).toBeUndefined();
   });
 
   it('logout still signs out locally when the API fails', async () => {
-    await setSession(TEST_SERVER_ID, 'tok-1');
+    await setToken(TEST_SERVER_ID, 'tok-1');
     fetchMock.mockRejectedValue(new TypeError('Network request failed'));
     queryClient.setQueryData(ME_QUERY_KEY, ME);
     await renderWithProviders(<Harness />);
@@ -247,7 +247,7 @@ describe('DashboardScreen', () => {
     await pressAlertButton('Log out');
 
     await waitFor(() => expect(useAuthStore.getState().status).toBe('signedOut'));
-    await expect(getSession()).resolves.toBeNull();
+    await expect(getToken(TEST_SERVER_ID)).resolves.toBeNull();
   });
 
   it('logout still signs out locally when the API answers 401', async () => {
@@ -523,4 +523,17 @@ describe('DashboardScreen server card status (design 003, 7.2)', () => {
     await waitFor(() => expect(screen.queryByLabelText('Loading your home')).toBeNull());
     expect(status()).toHaveTextContent('Connected', { exact: false });
   });
+});
+
+describe('DashboardScreen Security rows (design 003, 14.1)', () => {
+  it.each(['security-cameras', 'security-door-sensors', 'security-recent-alerts'])(
+    '%s has a vertically centred Soon pill',
+    async (id) => {
+      seedSignedIn();
+      queryClient.setQueryData(ME_QUERY_KEY, ME);
+      await renderWithProviders(<Harness />);
+      expect(screen.getByTestId(id)).toBeOnTheScreen();
+      expect(screen.getByTestId(`${id}-trailing`)).toHaveStyle({ alignSelf: 'center' });
+    },
+  );
 });

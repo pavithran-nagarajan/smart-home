@@ -67,7 +67,15 @@ describe('spacing and size tokens (design 2.4)', () => {
   it('has the exact scale', () => {
     expect(space).toMatchObject({ xs: 4, sm: 8, md: 16, lg: 24, xl: 32, screen: 16, cardGap: 12 });
     expect(space).toMatchObject({ hair: 2, pillX: 12 });
-    expect(radius).toEqual({ card: 20, button: 14, input: 14, sheet: 28, tile: 12, pill: 999 });
+    expect(radius).toEqual({
+      card: 20,
+      button: 14,
+      input: 14,
+      sheet: 28,
+      tile: 12,
+      pill: 999,
+      tabPill: 16,
+    });
     expect(size.touch).toBe(48);
     expect(size.icon).toBe(24);
     expect(size.iconTile).toBe(40);

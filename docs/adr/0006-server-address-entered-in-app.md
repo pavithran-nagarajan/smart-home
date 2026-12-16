@@ -1,7 +1,7 @@
 # 0006 Server address entered in the app, with https except on private networks
 
 Date: 2026-12-13
-Status: Accepted (confirmed by user 2026-12-13)
+Status: Accepted (confirmed by user 2026-12-13). The "One session at a time" decision is superseded by [0012](0012-one-sign-in-per-saved-server.md) (2026-12-16); the rest stands.
 Requirement: [001 Registration, login and dashboard](../requirements/001-user-registration.md) (server setup, added 2026-12-13)
 Replaces: the build-time `EXPO_PUBLIC_API_BASE_URL` rule from design 001 section 8 ("http only in development builds").
 

@@ -1,7 +1,9 @@
-# E2E 9: switch server. Needs a second test API on port 8002 with its own temporary database and
-# `adb reverse tcp:8002 tcp:8002`. Register on server A (localhost:8000), check Back keeps the
-# user signed in, register server B (localhost:8002) and a user there, then switch back to A and
-# sign in with A's account. The "A's old token is rejected" check stays an API-level tester step.
+# E2E 9: switch server, one sign-in per server (ADR 0012). Needs a second test API on port 8002
+# with its own temporary database and `adb reverse tcp:8002 tcp:8002`. Register user A on server
+# A (localhost:8000), check Back keeps the user signed in, register server B (localhost:8002)
+# and user B there, then switch between them: each opens its Home with no sign-in, and Logout on
+# one server leaves the other signed in. The "old session is not revoked on switch" check stays
+# an API-level tester step.
 appId: com.smarthome.app
 env:
   NAME: E2E Tester
@@ -24,7 +26,7 @@ env:
 - assertVisible: 'Choose a server'
 - pressKey: Back
 - assertVisible: 'Good (morning|afternoon|evening), E2E'
-# Register server B.
+# Register server B. It has no sign-in on this phone, so it opens Login.
 - tapOn:
     id: 'button-switch-server'
 - tapOn:
@@ -45,24 +47,34 @@ env:
       EMAIL: ${output.emailB}
       PASSWORD: ${PASSWORD}
 - assertVisible: 'Connected . http://localhost:8002'
-# Back to server A from the saved list: Login for A, sign in with A's account.
+# Switch to server A from the saved list: Home for A, no Login in between.
 - tapOn:
     id: 'button-switch-server'
 - assertVisible: 'Saved servers'
 - tapOn: 'http://localhost:8000'
 - extendedWaitUntil:
-    visible: 'Welcome back'
+    visible: 'Good (morning|afternoon|evening), E2E'
     timeout: 30000
-- assertVisible: 'Server: http://localhost:8000'
+- assertVisible: 'Connected . http://localhost:8000'
+- assertNotVisible: 'Welcome back'
+# And to server B: Home for B.
 - tapOn:
-    id: 'input-email'
-- inputText: ${output.emailA}
+    id: 'button-switch-server'
+- tapOn: 'http://localhost:8002'
+- extendedWaitUntil:
+    visible: 'Good (morning|afternoon|evening), Second'
+    timeout: 30000
+- assertVisible: 'Connected . http://localhost:8002'
+- assertNotVisible: 'Welcome back'
+# Logout on B ends only B's sign-in: Login for B, and A is still signed in.
+- runFlow: subflows/logout.yaml
+- assertVisible: 'Server: http://localhost:8002'
 - tapOn:
-    id: 'input-password'
-- inputText: ${PASSWORD}
-- hideKeyboard
-- tapOn:
-    id: 'button-sign-in'
+    id: 'button-change-server'
+- assertVisible: 'Saved servers'
+- tapOn: 'http://localhost:8000'
 - extendedWaitUntil:
     visible: 'Good (morning|afternoon|evening), E2E'
-    timeout: 20000
+    timeout: 30000
+- assertVisible: 'Connected . http://localhost:8000'
+- assertNotVisible: 'Welcome back'

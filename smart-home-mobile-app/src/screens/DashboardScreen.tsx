@@ -1,6 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, RefreshControl, ScrollView, View, useWindowDimensions } from 'react-native';
+import {
+  Alert,
+  AppState,
+  RefreshControl,
+  ScrollView,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { logout } from '../api/auth';
@@ -65,6 +72,14 @@ export default function DashboardScreen({ navigation }: Props) {
   const [loggingOut, setLoggingOut] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const queryClient = useQueryClient();
+  // Bumped on focus and when the app returns to the foreground, so the greeting follows the clock.
+  const [, setClockTick] = useState(0);
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setClockTick((n) => n + 1);
+    });
+    return () => subscription.remove();
+  }, []);
 
   // Catch up on role changes made elsewhere when this screen comes back into view
   // (not on the first mount, where the just-fetched or seeded data is used).
@@ -74,6 +89,7 @@ export default function DashboardScreen({ navigation }: Props) {
       wasAway.current = true;
     });
     const unsubscribeFocus = navigation.addListener('focus', () => {
+      setClockTick((n) => n + 1); // recompute the greeting even when no data changed
       if (!wasAway.current) return;
       wasAway.current = false;
       void queryClient.invalidateQueries({ queryKey: ME_QUERY_KEY });
@@ -242,18 +258,21 @@ export default function DashboardScreen({ navigation }: Props) {
         <SectionHeader title={SECURITY} />
         <ListGroup>
           <ListRow
+            testID="security-cameras"
             icon="videocam"
             title={CAMERAS_TITLE}
             subtitle={CAMERAS_SUBTITLE}
             trailing="soon"
           />
           <ListRow
+            testID="security-door-sensors"
             icon="sensor_door"
             title={DOOR_SENSORS_TITLE}
             subtitle={DOOR_SENSORS_SUBTITLE}
             trailing="soon"
           />
           <ListRow
+            testID="security-recent-alerts"
             icon="notifications"
             title={RECENT_ALERTS_TITLE}
             subtitle={RECENT_ALERTS_SUBTITLE}

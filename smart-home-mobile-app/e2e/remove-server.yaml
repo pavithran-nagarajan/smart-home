@@ -1,0 +1,91 @@
+# E2E: remove a saved server. Run last (it forgets servers). Needs the test APIs on 8000 and
+# 8002. Signed in on both, the app removes 8000 from the Switch server page (the other server
+# stays), then removes the active server 8002, which returns to the server list; registering
+# localhost:8000 again opens Login, because its sign-in was deleted. That the old session was
+# revoked on the server stays a tester step (the session's `revoked_at` is set in the database).
+appId: com.smarthome.app
+env:
+  NAME: E2E Tester
+  NAME_B: Second Tester
+  PASSWORD: E2e-password-123
+---
+- evalScript: ${output.emailA = 'e2e.a.' + Date.now() + '@example.com'}
+- evalScript: ${output.emailB = 'e2e.b.' + Date.now() + '@example.com'}
+- runFlow: subflows/launch-clean.yaml
+# The previous flow may have left another server active; start on 8000.
+- runFlow:
+    file: subflows/use-server.yaml
+    env:
+      ADDRESS: 'localhost:8000'
+- runFlow:
+    file: subflows/register.yaml
+    env:
+      NAME: ${NAME}
+      EMAIL: ${output.emailA}
+      PASSWORD: ${PASSWORD}
+- assertVisible: 'Connected . http://localhost:8000'
+# Server 8002 and a user there (a stored sign-in from an earlier flow opens Home directly).
+- tapOn:
+    id: 'button-switch-server'
+- scrollUntilVisible:
+    element:
+      id: 'input-server-address'
+- tapOn:
+    id: 'input-server-address'
+- inputText: 'localhost:8002'
+- hideKeyboard
+- tapOn:
+    id: 'button-register-my-server'
+- extendedWaitUntil:
+    visible: 'Welcome back|Good (morning|afternoon|evening).*'
+    timeout: 30000
+- runFlow:
+    when:
+      visible: 'Welcome back'
+    file: subflows/register.yaml
+    env:
+      NAME: ${NAME_B}
+      EMAIL: ${output.emailB}
+      PASSWORD: ${PASSWORD}
+- assertVisible: 'Connected . http://localhost:8002'
+# Remove 8000 (not the active one): confirm, the row is gone, Back shows Home for 8002.
+- tapOn:
+    id: 'button-switch-server'
+- assertVisible: 'http://localhost:8000'
+- tapOn:
+    text: 'Remove'
+    rightOf: 'http://localhost:8000'
+- assertVisible: 'Remove .*\?'
+- tapOn: '(?i)yes, remove'
+- extendedWaitUntil:
+    notVisible: 'http://localhost:8000'
+    timeout: 30000
+- pressKey: Back
+- assertVisible: 'Connected . http://localhost:8002'
+# Remove 8002 (the active one): back to the server list (or the first-run page).
+- tapOn:
+    id: 'button-switch-server'
+- tapOn:
+    text: 'Remove'
+    rightOf: 'http://localhost:8002'
+- assertVisible: "Remove .*\\?"
+- assertVisible: ".*You'll go back to the server list.*"
+- tapOn: '(?i)yes, remove'
+- extendedWaitUntil:
+    visible: 'Connect your Smart Home server|Choose a server'
+    timeout: 30000
+- assertNotVisible: 'http://localhost:8002'
+# Register localhost:8000 again: its sign-in was deleted, so Login.
+- scrollUntilVisible:
+    element:
+      id: 'input-server-address'
+- tapOn:
+    id: 'input-server-address'
+- inputText: 'localhost:8000'
+- hideKeyboard
+- tapOn:
+    id: 'button-register-my-server'
+- extendedWaitUntil:
+    visible: 'Welcome back'
+    timeout: 30000
+- assertVisible: 'Server: http://localhost:8000'

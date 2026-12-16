@@ -1,8 +1,7 @@
 import { ESLint } from 'eslint';
 
 // Probes the design-rule ESLint block (design 003, 6.1) with snippets that try to get a hard-coded
-// colour, size or font past it. `it.failing` marks a confirmed gap: it passes while the rule has
-// the hole, and starts failing (so the marker must be removed) once the rule is fixed.
+// colour, size or font past it. The bypasses found in the audit are closed and tested below.
 const eslint = new ESLint({
   overrideConfigFile: true,
   overrideConfig: jest.requireActual('../../eslint.config.js'),
@@ -90,34 +89,31 @@ describe('exemptions stay narrow', () => {
   });
 });
 
-// ---- Confirmed gaps: a literal that is not the direct child of the style property --------------
+// ---- Former gaps: a literal that is not the direct child of the style property --------------
 describe('known gaps in the lint rule (bypasses)', () => {
-  it.failing(
-    'reports a numeric literal inside a conditional (fontSize: big ? 18 : 14)',
-    async () => {
-      expect((await errors(wrap('fontSize: big ? 18 : 14'))).length).toBeGreaterThan(0);
-    },
-  );
+  it('reports a numeric literal inside a conditional (fontSize: big ? 18 : 14)', async () => {
+    expect((await errors(wrap('fontSize: big ? 18 : 14'))).length).toBeGreaterThan(0);
+  });
 
-  it.failing('reports arithmetic on a literal (padding: t.space.md + 3)', async () => {
+  it('reports arithmetic on a literal (padding: t.space.md + 3)', async () => {
     expect((await errors(wrap('padding: t.space.md + 3'))).length).toBeGreaterThan(0);
   });
 
-  it.failing('reports a named colour inside a conditional', async () => {
+  it('reports a named colour inside a conditional', async () => {
     expect(
       (await errors(wrap("backgroundColor: on ? 'orange' : 'transparent'"))).length,
     ).toBeGreaterThan(0);
   });
 
-  it.failing('reports a named colour in a logical fallback (color ?? "red")', async () => {
+  it('reports a named colour in a logical fallback (color ?? "red")', async () => {
     expect((await errors(wrap("backgroundColor: maybe ?? 'red'"))).length).toBeGreaterThan(0);
   });
 
-  it.failing('reports a named colour in a template literal with no placeholders', async () => {
+  it('reports a named colour in a template literal with no placeholders', async () => {
     expect((await errors(wrap('backgroundColor: `red`'))).length).toBeGreaterThan(0);
   });
 
-  it.failing.each([
+  it.each([
     ['shadowRadius', 'shadowRadius: 8'],
     ['flexBasis', 'flexBasis: 120'],
     ['inset', 'inset: 4'],
@@ -131,17 +127,17 @@ describe('known gaps in the lint rule (bypasses)', () => {
     expect((await errors(wrap(body))).length).toBeGreaterThan(0);
   });
 
-  it.failing('reports a string key ({ "fontSize": 14 })', async () => {
+  it('reports a string key ({ "fontSize": 14 })', async () => {
     expect((await errors(wrap("'fontSize': 14"))).length).toBeGreaterThan(0);
   });
 
-  it.failing('reports a hard-coded size prop such as <ActivityIndicator size={20} />', async () => {
+  it('reports a hard-coded size prop such as <ActivityIndicator size={20} />', async () => {
     expect(
       (await errors('export const X = () => <ActivityIndicator size={20} />;\n')).length,
     ).toBeGreaterThan(0);
   });
 
-  it.failing('reports require("react-native").Text', async () => {
+  it('reports require("react-native").Text', async () => {
     expect(
       (await errors("const RN = require('react-native');\nexport const x = RN.Text;\n")).length,
     ).toBeGreaterThan(0);

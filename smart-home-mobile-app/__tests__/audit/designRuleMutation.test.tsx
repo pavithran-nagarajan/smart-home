@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { render, screen } from '@testing-library/react-native';
 import { Modal, Pressable, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
@@ -19,7 +20,7 @@ import {
 } from '../designRules/helpers';
 
 // Do the design-rule helpers fail on real violations? Each block adds one violation to a real
-// screen or component and expects the helper to throw; the blind spots are `it.failing`.
+// screen or component and expects the helper to throw; the former blind spots are covered too.
 const root = () => {
   if (!screen.root) throw new Error('nothing rendered');
   return screen.root;
@@ -30,7 +31,11 @@ const Stack = createNativeStackNavigator();
 function loginWith(extra: React.ReactNode, scheme: Scheme) {
   const Screen = () => (
     <View style={{ flex: 1 }}>
-      <LoginScreen {...({ navigation: { navigate: jest.fn() } } as never)} />
+      <LoginScreen
+        {...({ navigation: { navigate: jest.fn() } } as unknown as ComponentProps<
+          typeof LoginScreen
+        >)}
+      />
       {extra}
     </View>
   );
@@ -176,12 +181,12 @@ describe.each(['dark', 'light'] as const)('real components (%s)', (scheme) => {
 });
 
 describe('blind spots in the helpers', () => {
-  it.failing('assertInterOnly flags a TextInput that is not in Inter', async () => {
+  it('assertInterOnly flags a TextInput that is not in Inter', async () => {
     await render(<TextInput style={{ fontFamily: 'Roboto' }} />);
     expect(() => assertInterOnly(root())).toThrow();
   });
 
-  it.failing('assertTouchTargets flags a pressable Text (onPress, no role, small)', async () => {
+  it('assertTouchTargets flags a pressable Text (onPress, no role, small)', async () => {
     await render(
       <Text onPress={() => undefined} style={{ fontFamily: 'Inter_400Regular' }}>
         tap me
@@ -190,7 +195,7 @@ describe('blind spots in the helpers', () => {
     expect(() => assertTouchTargets(root())).toThrow();
   });
 
-  it.failing('assertAtMostOnePrimary counts a filled button that has no button role', async () => {
+  it('assertAtMostOnePrimary counts a filled button that has no button role', async () => {
     await render(
       <View>
         <Pressable

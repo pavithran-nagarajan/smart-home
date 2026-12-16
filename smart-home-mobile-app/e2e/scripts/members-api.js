@@ -1,19 +1,23 @@
-/* global http, json, output, MODE, PASSWORD, BASE, COUNT, CHECK, TOKEN, OWNER_ID, OWNER_TOKEN */
+/* global http, json, output, MODE, PASSWORD, BASE, COUNT, CHECK, TOKEN, OWNER_ID, OWNER_TOKEN, ACTION, TARGET_ID, NAME */
 // Host-side helper for the user-management flows (design 002, section 11 E2E).
 // Run by Maestro's `runScript` on the PC, which reaches the members test API directly at
 // http://localhost:8003 (the phone reaches it through `adb reverse tcp:8003 tcp:8003`).
 // Only fake data is used (example.com emails, one shared fake test password).
 //
 // Env (all passed by the flows):
-//   MODE            'seed' or 'check'
+//   MODE            'seed', 'check' or 'act'
 //   PASSWORD        the shared fake test password
 //   BASE            optional API base URL, default http://localhost:8003
 //   seed:   COUNT   how many fresh members to create (default 1)
 //   check:  CHECK   'token-rejected' | 'member-forbidden' | 'last-owner'
 //           TOKEN   the bearer token to use (token-rejected, member-forbidden)
 //           OWNER_ID, OWNER_TOKEN   (member-forbidden: id to PATCH; last-owner: who deletes)
+//           (rename-forbidden also uses TOKEN: a member's PATCH /home must answer 403)
+//   act:    ACTION  'delete-member' | 'set-home-name' (arrange or reset server state)
+//           delete-member: OWNER_TOKEN, TARGET_ID   the owner deletes that member's account
+//           set-home-name: OWNER_TOKEN, NAME        the owner sets the home name
 //
-// seed puts into `output`: ownerEmail, ownerId, ownerToken and, for n = 1..COUNT,
+// seed puts into `output`: ownerEmail, ownerId, ownerToken, homeName (the home's current name) and, for n = 1..COUNT,
 // m<n>Name, m<n>Email, m<n>Id, m<n>Token.
 
 // Everything is inside one function, so running this file twice in one flow cannot redeclare names.
@@ -43,6 +47,15 @@
         break;
       case 'OWNER_TOKEN':
         value = typeof OWNER_TOKEN === 'undefined' ? undefined : OWNER_TOKEN;
+        break;
+      case 'ACTION':
+        value = typeof ACTION === 'undefined' ? undefined : ACTION;
+        break;
+      case 'TARGET_ID':
+        value = typeof TARGET_ID === 'undefined' ? undefined : TARGET_ID;
+        break;
+      case 'NAME':
+        value = typeof NAME === 'undefined' ? undefined : NAME;
         break;
       default:
         value = undefined;
@@ -106,7 +119,7 @@
     }
     if (res.data.home.role !== 'owner')
       throw new Error(RECREATE + ' (' + OWNER_EMAIL + ' is not an owner)');
-    return { token: res.data.access_token, id: res.data.user.id };
+    return { token: res.data.access_token, id: res.data.user.id, homeName: res.data.home.name };
   }
 
   function seed() {
@@ -150,6 +163,7 @@
     output.ownerEmail = OWNER_EMAIL;
     output.ownerId = owner.id;
     output.ownerToken = owner.token;
+    output.homeName = owner.homeName || '';
 
     let count = parseInt(opt('COUNT', '1'), 10);
     let stamp = Date.now();
@@ -183,6 +197,12 @@
         403,
         'member PATCH /members/{owner}',
       );
+    } else if (which === 'rename-forbidden') {
+      expectStatus(
+        call('PATCH', '/api/v1/home', opt('TOKEN', ''), { name: 'Member Rename' }),
+        403,
+        'member PATCH /home',
+      );
     } else if (which === 'last-owner') {
       let res = call('POST', '/api/v1/me/delete', opt('OWNER_TOKEN', ''), { password: PASSWORD });
       expectStatus(res, 409, 'last owner deleting themselves');
@@ -193,7 +213,27 @@
     }
   }
 
+  function act() {
+    let action = opt('ACTION', '');
+    if (action === 'delete-member') {
+      expectStatus(
+        call('DELETE', '/api/v1/members/' + opt('TARGET_ID', ''), opt('OWNER_TOKEN', '')),
+        204,
+        'owner deletes member',
+      );
+    } else if (action === 'set-home-name') {
+      expectStatus(
+        call('PATCH', '/api/v1/home', opt('OWNER_TOKEN', ''), { name: opt('NAME', '') }),
+        200,
+        'owner sets the home name',
+      );
+    } else {
+      throw new Error('Unknown ACTION ' + action);
+    }
+  }
+
   if (MODE === 'seed') seed();
   else if (MODE === 'check') check();
-  else throw new Error('MODE must be seed or check');
+  else if (MODE === 'act') act();
+  else throw new Error('MODE must be seed, check or act');
 })();

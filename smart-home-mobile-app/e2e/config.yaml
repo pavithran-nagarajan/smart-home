@@ -1,9 +1,12 @@
 # Top-level flows only; shared steps live in subflows/ and are not run on their own.
 # first-run-server clears app data unless run with -e SKIP_CLEAR_STATE=true (see the README).
-# switch-server needs a second test API on port 8002 (see the README).
-# The six user-management flows (members-*, registration-toggle, member-no-members,
-# account-delete-self) need a members test API on port 8003 with a fresh database (see the README).
-# No flow of those six clears app data.
+# switch-server needs a second test API on port 8002 (see the README); switch-three-servers needs
+# 8000, 8002 and 8003. Sign-ins persist per server, so flows that need a signed-out start use
+# launch-clean and use-server.
+# The user-management flows (members-*, registration-toggle, member-no-members,
+# account-delete-self, session-ended, edit-details, rename-home) need a members test API on port 8003
+# with a fresh database (see the README). None of them clears app data.
+# remove-server forgets saved servers, so it runs last.
 flows:
   - '*.yaml'
 executionOrder:
@@ -19,9 +22,14 @@ executionOrder:
     - register-phone
     - theme-and-tabs
     - switch-server
+    - switch-three-servers
     - members-promote
     - members-delete
     - members-last-owner
     - registration-toggle
     - member-no-members
     - account-delete-self
+    - session-ended
+    - edit-details
+    - rename-home
+    - remove-server

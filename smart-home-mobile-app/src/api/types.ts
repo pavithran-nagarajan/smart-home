@@ -86,6 +86,20 @@ export interface DeleteAccountIn {
   password: string;
 }
 
+/** Body of PATCH /api/v1/me. Absent keys stay as they are; `phone: null` removes the phone. */
+export interface UpdateMeIn {
+  name?: string;
+  email?: string;
+  phone?: string | null;
+  /** Needed (and only read) when the email changes. Never logged. */
+  current_password?: string;
+}
+
+/** Body of PATCH /api/v1/home. */
+export interface HomeUpdateIn {
+  name: string;
+}
+
 /** `open` is the effective state; `locked` means REGISTRATION_ENABLED=false on the server. */
 export interface RegistrationOut {
   open: boolean;

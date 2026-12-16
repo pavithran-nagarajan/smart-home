@@ -1,11 +1,12 @@
 import { z } from 'zod';
 
-import type { RegisterIn } from '../api/types';
+import type { MeOut, RegisterIn, UpdateMeIn } from '../api/types';
 import {
   getPhoneCountry,
   PHONE_COUNTRIES,
   PHONE_DIGITS_ONLY_MESSAGE,
   phoneLengthMessage,
+  splitPhone,
   type PhoneCountryIso,
 } from './phoneCountries';
 
@@ -97,4 +98,97 @@ export function toRegisterRequest(values: RegisterFormValues) {
 
 export function toLoginRequest(values: LoginFormValues) {
   return { email: values.email.trim(), password: values.password };
+}
+
+// ---- editing my details and the home name (design 001-002 update, 4.9 and 4.10) ----
+
+const nameField = z
+  .string()
+  .trim()
+  .min(1, 'Enter your name.')
+  .max(100, 'Name must be at most 100 characters.');
+
+export const CURRENT_PASSWORD_REQUIRED = 'Enter your current password to change your email.';
+export const EMAIL_SAME_AS_PASSWORD = 'Your email must not be the same as your password.';
+
+/** `originalEmail` is the stored email: the password is only asked for when the email differs. */
+export function makeEditDetailsSchema(originalEmail: string) {
+  return z
+    .object({
+      name: nameField,
+      email: emailField,
+      phoneCountry: z.enum(
+        PHONE_COUNTRIES.map((c) => c.iso) as [PhoneCountryIso, ...PhoneCountryIso[]],
+      ),
+      phoneNumber: z.string(),
+      currentPassword: z.string(),
+    })
+    .superRefine((value, ctx) => {
+      const phoneNumber = value.phoneNumber.trim();
+      if (phoneNumber !== '') {
+        const country = getPhoneCountry(value.phoneCountry);
+        if (!ASCII_DIGITS.test(phoneNumber)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['phoneNumber'],
+            message: PHONE_DIGITS_ONLY_MESSAGE,
+          });
+        } else if (phoneNumber.length !== country.digits) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['phoneNumber'],
+            message: phoneLengthMessage(country),
+          });
+        }
+      }
+      const email = value.email.trim().toLowerCase();
+      if (email !== originalEmail.trim().toLowerCase()) {
+        if (value.currentPassword === '') {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['currentPassword'],
+            message: CURRENT_PASSWORD_REQUIRED,
+          });
+        } else if (value.currentPassword.toLowerCase() === email) {
+          ctx.addIssue({ code: 'custom', path: ['email'], message: EMAIL_SAME_AS_PASSWORD });
+        }
+      }
+    });
+}
+
+export type EditDetailsFormValues = z.infer<ReturnType<typeof makeEditDetailsSchema>>;
+
+export const homeNameSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Enter a name for your home.')
+    .max(100, 'Home name must be at most 100 characters.'),
+});
+
+/**
+ * Form values to the PATCH /me body with only the changed fields. An empty object means there is
+ * nothing to send. A blank phone removes a recognised stored phone, and is simply not sent when
+ * the stored phone is not one the form can show (the old value stays).
+ */
+export function toUpdateMeRequest(
+  values: EditDetailsFormValues,
+  current: MeOut['user'],
+): UpdateMeIn {
+  const body: UpdateMeIn = {};
+  const name = values.name.trim();
+  if (name !== current.name) body.name = name;
+  const email = values.email.trim().toLowerCase();
+  if (email !== current.email.toLowerCase()) {
+    body.email = email;
+    body.current_password = values.currentPassword;
+  }
+  const digits = values.phoneNumber.trim();
+  if (digits !== '') {
+    const phone = `${getPhoneCountry(values.phoneCountry).dialCode}${digits}`;
+    if (phone !== current.phone) body.phone = phone;
+  } else if (current.phone !== null && splitPhone(current.phone) !== null) {
+    body.phone = null;
+  }
+  return body;
 }

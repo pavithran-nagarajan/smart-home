@@ -1,5 +1,5 @@
-import type { ComponentType } from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { useEffect, useState } from 'react';
 
 import AccountScreen from '../screens/AccountScreen';
 import LoginScreen from '../screens/LoginScreen';
@@ -11,15 +11,9 @@ import { useAuthStore } from '../store/authStore';
 import { useServerStore } from '../store/serverStore';
 import { useTheme } from '../theme/ThemeProvider';
 import { stackScreenOptions } from '../theme/navigationTheme';
+import EditDetailsScreen from '../screens/EditDetailsScreen';
 import MainTabs from './MainTabs';
 import type { AppStackParamList, AuthStackParamList, ServerSetupStackParamList } from './types';
-
-// Development only. Production Metro folds `__DEV__` to false, so the screen is not bundled.
-const DesignPreviewScreen: ComponentType | null = __DEV__
-  ? // The design requires a conditional require so release bundles do not contain the screen.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    require('../screens/DesignPreviewScreen').default
-  : null;
 
 const ServerSetupStack = createNativeStackNavigator<ServerSetupStackParamList>();
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
@@ -33,10 +27,24 @@ export default function RootNavigator() {
   const serverStatus = useServerStore((state) => state.status);
   const activeServerId = useServerStore((state) => state.activeServerId);
   const authStatus = useAuthStore((state) => state.status);
+  const tokenServerId = useAuthStore((state) => state.tokenServerId);
   const theme = useTheme();
+  // The navigator state lives in the container and survives a remount with the same screens, so
+  // after a server change one render shows the splash: the old stack unmounts (dropping its
+  // state, for example a Switch server page left open) before the new server's stack mounts.
+  const [shownServerId, setShownServerId] = useState(activeServerId);
+  useEffect(() => {
+    if (shownServerId === activeServerId) return;
+    const timer = setTimeout(() => setShownServerId(activeServerId), 0);
+    return () => clearTimeout(timer);
+  }, [activeServerId, shownServerId]);
   const screenOptions = stackScreenOptions(theme);
 
   if (serverStatus === 'booting' || authStatus === 'booting') return <SplashScreen />;
+
+  if (activeServerId !== null && shownServerId !== null && shownServerId !== activeServerId) {
+    return <SplashScreen />;
+  }
 
   if (activeServerId === null) {
     return (
@@ -52,7 +60,11 @@ export default function RootNavigator() {
 
   if (authStatus === 'signedOut') {
     return (
-      <AuthStack.Navigator initialRouteName="Login" screenOptions={screenOptions}>
+      <AuthStack.Navigator
+        key={activeServerId}
+        initialRouteName="Login"
+        screenOptions={screenOptions}
+      >
         <AuthStack.Screen name="Login" component={LoginScreen} options={{ title: 'Sign in' }} />
         <AuthStack.Screen
           name="Register"
@@ -68,8 +80,12 @@ export default function RootNavigator() {
     );
   }
 
+  // Signed in, but the token belongs to another server: only for the render between two store
+  // updates (openServer sets both together), never show one server's Home for another.
+  if (tokenServerId !== activeServerId) return <SplashScreen />;
+
   return (
-    <AppStack.Navigator screenOptions={screenOptions}>
+    <AppStack.Navigator key={activeServerId} screenOptions={screenOptions}>
       <AppStack.Screen name="Main" component={MainTabs} options={{ headerShown: false }} />
       <AppStack.Screen
         name="SwitchServer"
@@ -78,13 +94,11 @@ export default function RootNavigator() {
       />
       <AppStack.Screen name="Members" component={MembersScreen} options={{ title: 'Members' }} />
       <AppStack.Screen name="Account" component={AccountScreen} options={{ title: 'Account' }} />
-      {DesignPreviewScreen ? (
-        <AppStack.Screen
-          name="DesignPreview"
-          component={DesignPreviewScreen}
-          options={{ title: 'Design preview' }}
-        />
-      ) : null}
+      <AppStack.Screen
+        name="EditDetails"
+        component={EditDetailsScreen}
+        options={{ title: 'Edit details' }}
+      />
     </AppStack.Navigator>
   );
 }

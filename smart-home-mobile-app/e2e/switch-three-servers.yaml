@@ -1,0 +1,97 @@
+# E2E 10: switching between three signed-in servers. Needs the test APIs on ports 8000, 8002
+# and 8003 (the members test API with a fresh database) and `adb reverse` for each. Seeds the
+# 8003 owner, signs in on all three, then switches 8000 -> 8002 -> 8003 -> 8000 from the saved
+# list: every switch opens that server's Home with no Login, and the right server is shown.
+appId: com.smarthome.app
+env:
+  NAME: E2E Tester
+  NAME_B: Second Tester
+  PASSWORD: E2e-password-123
+---
+- evalScript: ${output.emailA = 'e2e.a.' + Date.now() + '@example.com'}
+- evalScript: ${output.emailB = 'e2e.b.' + Date.now() + '@example.com'}
+- runScript:
+    file: scripts/members-api.js
+    env:
+      MODE: seed
+      COUNT: '1'
+      PASSWORD: ${PASSWORD}
+- runFlow: subflows/launch-clean.yaml
+# A user on server 8000.
+- runFlow:
+    file: subflows/register.yaml
+    env:
+      NAME: ${NAME}
+      EMAIL: ${output.emailA}
+      PASSWORD: ${PASSWORD}
+- assertVisible: 'Connected . http://localhost:8000'
+# Server 8002 and a user there.
+- tapOn:
+    id: 'button-switch-server'
+- tapOn:
+    id: 'input-server-address'
+- inputText: 'localhost:8002'
+- hideKeyboard
+- tapOn:
+    id: 'button-register-my-server'
+- extendedWaitUntil:
+    visible: 'Welcome back|Good (morning|afternoon|evening).*'
+    timeout: 30000
+- runFlow:
+    when:
+      visible: 'Welcome back'
+    file: subflows/register.yaml
+    env:
+      NAME: ${NAME_B}
+      EMAIL: ${output.emailB}
+      PASSWORD: ${PASSWORD}
+- assertVisible: 'Connected . http://localhost:8002'
+# Server 8003, signed in as its seeded owner.
+- tapOn:
+    id: 'button-switch-server'
+- tapOn:
+    id: 'input-server-address'
+- inputText: 'localhost:8003'
+- hideKeyboard
+- tapOn:
+    id: 'button-register-my-server'
+- extendedWaitUntil:
+    visible: 'Welcome back|Good (morning|afternoon|evening).*'
+    timeout: 30000
+- runFlow:
+    when:
+      visible: 'Welcome back'
+    file: subflows/sign-in.yaml
+    env:
+      EMAIL: ${output.ownerEmail}
+      PASSWORD: ${PASSWORD}
+- assertVisible: 'Connected . http://localhost:8003'
+# 8000 -> 8002 -> 8003 -> 8000, each from the saved list, never through Login.
+- tapOn:
+    id: 'button-switch-server'
+- tapOn: 'http://localhost:8000'
+- extendedWaitUntil:
+    visible: 'Connected . http://localhost:8000'
+    timeout: 30000
+- assertNotVisible: 'Welcome back'
+- tapOn:
+    id: 'button-switch-server'
+- tapOn: 'http://localhost:8002'
+- extendedWaitUntil:
+    visible: 'Connected . http://localhost:8002'
+    timeout: 30000
+- assertNotVisible: 'Welcome back'
+- tapOn:
+    id: 'button-switch-server'
+- tapOn: 'http://localhost:8003'
+- extendedWaitUntil:
+    visible: 'Connected . http://localhost:8003'
+    timeout: 30000
+- assertNotVisible: 'Welcome back'
+- tapOn:
+    id: 'button-switch-server'
+- tapOn: 'http://localhost:8000'
+- extendedWaitUntil:
+    visible: 'Connected . http://localhost:8000'
+    timeout: 30000
+- assertNotVisible: 'Welcome back'

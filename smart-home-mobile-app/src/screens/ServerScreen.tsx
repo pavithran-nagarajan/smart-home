@@ -1,6 +1,6 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Alert, View } from 'react-native';
 
 import AppText from '../components/AppText';
 import FormScrollView from '../components/FormScrollView';
@@ -17,7 +17,20 @@ import type {
 } from '../navigation/types';
 import { displayAddress } from '../server/address';
 import { checkServer, ServerCheckError, type CheckedServer } from '../server/checkServer';
-import { E9, E10, E11 } from '../server/messages';
+import {
+  E9,
+  E10,
+  E11,
+  REMOVE,
+  REMOVE_ACTIVE_EXTRA,
+  REMOVE_CANCEL,
+  REMOVE_CONFIRM,
+  REMOVE_TEXT,
+  REMOVING,
+  removeLabel,
+  removeTitle,
+  removedAnnouncement,
+} from '../server/messages';
 import { ServerLimitError, ServerStorageError, type SavedServer } from '../server/serverStorage';
 import { useAuthStore } from '../store/authStore';
 import { useServerStore } from '../store/serverStore';
@@ -31,7 +44,7 @@ interface Props {
   navigation: { goBack: () => void };
 }
 
-type Busy = { kind: 'add' } | { kind: 'row'; id: string } | null;
+type Busy = { kind: 'add' } | { kind: 'row'; id: string } | { kind: 'remove'; id: string } | null;
 
 function messageFor(error: unknown): string {
   if (error instanceof ServerCheckError) return error.message;
@@ -53,8 +66,8 @@ export default function ServerScreen({ mode, navigation }: Props) {
   const theme = useTheme();
   const servers = useServerStore((state) => state.servers);
   const activeServerId = useServerStore((state) => state.activeServerId);
-  const saveAndActivate = useServerStore((state) => state.saveAndActivate);
-  const switchToServer = useAuthStore((state) => state.switchToServer);
+  const openServer = useAuthStore((state) => state.openServer);
+  const removeServer = useAuthStore((state) => state.removeServer);
 
   const [address, setAddress] = useState('');
   const [fieldError, setFieldError] = useState<string | null>(null);
@@ -68,22 +81,41 @@ export default function ServerScreen({ mode, navigation }: Props) {
     };
   }, []);
 
-  const showList = mode !== 'firstRun' && servers.length > 0;
+  const showList = servers.length > 0;
   const sorted = [...servers].sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt));
-  const heading = mode === 'firstRun' ? 'Connect your Smart Home server' : 'Choose a server';
+  const heading = showList ? 'Choose a server' : 'Connect your Smart Home server';
   const checking = busy !== null;
 
-  /** Make the checked server the active one, the way each mode needs. */
+  /**
+   * Open the checked server. When it is already active the page closes; otherwise the navigator
+   * moves to that server's Home or Login by itself (design update 4.7).
+   */
   const activate = async (target: CheckedServer) => {
-    if (mode === 'firstRun') {
-      await saveAndActivate(target);
-    } else if (mode === 'change') {
-      await saveAndActivate(target);
-      navigation.goBack();
-    } else {
-      const result = await switchToServer(target);
-      if (result === 'same') navigation.goBack();
+    const result = await openServer(target);
+    if (result === 'same') navigation.goBack();
+  };
+
+  const doRemove = async (server: SavedServer) => {
+    setFieldError(null);
+    setListError(null);
+    setBusy({ kind: 'remove', id: server.id });
+    try {
+      await removeServer(server.id);
+      AccessibilityInfo.announceForAccessibility(removedAnnouncement(rowName(server)));
+    } catch (error) {
+      if (mounted.current) setListError(messageFor(error));
+    } finally {
+      if (mounted.current) setBusy(null);
     }
+  };
+
+  const askRemove = (server: SavedServer) => {
+    const name = rowName(server);
+    const extra = server.id === activeServerId ? REMOVE_ACTIVE_EXTRA : '';
+    Alert.alert(removeTitle(name), `${REMOVE_TEXT}${extra}`, [
+      { text: REMOVE_CANCEL, style: 'cancel' },
+      { text: REMOVE_CONFIRM, style: 'destructive', onPress: () => void doRemove(server) },
+    ]);
   };
 
   const registerServer = async () => {
@@ -129,7 +161,7 @@ export default function ServerScreen({ mode, navigation }: Props) {
       <AppText variant="display" accessibilityRole="header" style={styles.title}>
         {heading}
       </AppText>
-      {mode === 'firstRun' ? (
+      {!showList ? (
         <AppText color="textSecondary" style={styles.intro}>
           Enter the address of the Smart Home server in your home.
         </AppText>
@@ -142,31 +174,44 @@ export default function ServerScreen({ mode, navigation }: Props) {
             {sorted.map((server) => {
               const current = server.id === activeServerId;
               const address_ = displayAddress(server.baseUrl);
-              const loading = busy?.kind === 'row' && busy.id === server.id;
+              const loading =
+                (busy?.kind === 'row' || busy?.kind === 'remove') && busy.id === server.id;
+              const removing = busy?.kind === 'remove' && busy.id === server.id;
               return (
-                <ListRow
-                  key={server.id}
-                  testID={`server-row-${server.id}`}
-                  icon="dns"
-                  title={rowName(server)}
-                  subtitle={address_}
-                  onPress={() => void chooseSaved(server)}
-                  disabled={checking}
-                  busy={loading}
-                  accessibilityLabel={`${rowName(server)}, ${address_}${current ? ', current server' : ''}`}
-                  trailing={
-                    loading ? (
-                      <View style={styles.checking}>
-                        <ActivityIndicator color={theme.colors.primaryText} />
-                        <AppText variant="label" color="primaryText">
-                          Checking...
-                        </AppText>
-                      </View>
-                    ) : current ? (
-                      <Pill text="Current" tone="primary" />
-                    ) : undefined
-                  }
-                />
+                <View key={server.id} style={styles.serverRow}>
+                  <View style={styles.rowMain}>
+                    <ListRow
+                      testID={`server-row-${server.id}`}
+                      icon="dns"
+                      title={rowName(server)}
+                      subtitle={address_}
+                      onPress={() => void chooseSaved(server)}
+                      disabled={checking}
+                      busy={loading}
+                      accessibilityLabel={`${rowName(server)}, ${address_}${current ? ', current server' : ''}`}
+                      trailing={
+                        loading ? (
+                          <View style={styles.checking}>
+                            <ActivityIndicator color={theme.colors.primaryText} />
+                            <AppText variant="label" color="primaryText">
+                              {removing ? REMOVING : 'Checking...'}
+                            </AppText>
+                          </View>
+                        ) : current ? (
+                          <Pill text="Current" tone="primary" />
+                        ) : undefined
+                      }
+                    />
+                  </View>
+                  <PrimaryButton
+                    title={REMOVE}
+                    variant="dangerLink"
+                    accessibilityLabel={removeLabel(rowName(server))}
+                    testID={`button-remove-server-${server.id}`}
+                    disabled={checking}
+                    onPress={() => askRemove(server)}
+                  />
+                </View>
               );
             })}
           </ListGroup>
@@ -213,6 +258,8 @@ const useStyles = makeStyles((t) => ({
   title: { marginBottom: t.space.sm },
   intro: { marginBottom: t.space.lg },
   list: { marginBottom: t.space.lg },
+  serverRow: { flexDirection: 'row', alignItems: 'center', paddingRight: t.space.sm },
+  rowMain: { flex: 1 },
   checking: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   error: { marginTop: t.space.sm },
 }));

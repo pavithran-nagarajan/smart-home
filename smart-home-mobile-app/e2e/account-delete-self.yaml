@@ -38,9 +38,10 @@ env:
     visible: 'That password is incorrect\.'
     timeout: 20000
 # The right password deletes the account and lands on Login.
-- tapOn:
-    id: 'input-password'
-- eraseText: 40
+- runFlow:
+    file: subflows/clear-field.yaml
+    env:
+      FIELD_ID: 'input-password'
 - inputText: ${PASSWORD}
 - hideKeyboard
 - tapOn:

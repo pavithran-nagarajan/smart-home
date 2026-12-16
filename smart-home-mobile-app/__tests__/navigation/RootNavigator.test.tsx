@@ -6,7 +6,7 @@ import { ME_QUERY_KEY } from '../../src/api/me';
 import { queryClient } from '../../src/api/queryClient';
 import type { MeOut } from '../../src/api/types';
 import RootNavigator from '../../src/navigation/RootNavigator';
-import { setSession } from '../../src/auth/tokenStorage';
+import { setToken } from '../../src/auth/tokenStorage';
 import { writeServers } from '../../src/server/serverStorage';
 import { useAuthStore } from '../../src/store/authStore';
 import { bootstrapApp } from '../../src/store/bootstrap';
@@ -94,6 +94,64 @@ describe('RootNavigator phases', () => {
     expect(await screen.findByTestId('screen-account')).toBeOnTheScreen();
   });
 
+  it('shows the splash when signed in with a token that belongs to another server', async () => {
+    seedActiveServer();
+    useAuthStore.setState({
+      status: 'signedIn',
+      token: 't',
+      tokenServerId: '7d1f2a3b-1111-4222-8333-444455556666',
+    });
+    await renderNavigator();
+    expect(screen.getByLabelText('Loading Smart Home')).toBeOnTheScreen();
+    expect(screen.queryByText('Cameras')).toBeNull();
+    expect(screen.queryByText('Welcome back')).toBeNull();
+  });
+
+  it('registers the EditDetails screen and opens it from the Account page', async () => {
+    seedActiveServer();
+    useAuthStore.setState({ status: 'signedIn', token: 't', tokenServerId: TEST_SERVER_ID });
+    queryClient.setQueryData(ME_QUERY_KEY, OWNER_ME);
+    await renderNavigator();
+    await fireEvent.press(screen.getByTestId('card-account'));
+    await fireEvent.press(await screen.findByTestId('button-edit-details'));
+    expect(await screen.findByTestId('screen-edit-details')).toBeOnTheScreen();
+    expect(screen.getByTestId('input-name').props.value).toBe(OWNER_ME.user.name);
+  });
+
+  it('remounts the stack when the active server changes: Login of the new server, no old pages', async () => {
+    const OTHER = '7d1f2a3b-1111-4222-8333-444455556666';
+    const now = 'x';
+    useServerStore.setState({
+      status: 'ready',
+      activeServerId: TEST_SERVER_ID,
+      servers: [
+        {
+          id: TEST_SERVER_ID,
+          baseUrl: 'https://api.test.example',
+          homeName: null,
+          addedAt: now,
+          lastUsedAt: now,
+        },
+        {
+          id: OTHER,
+          baseUrl: 'https://other.test.example',
+          homeName: null,
+          addedAt: now,
+          lastUsedAt: now,
+        },
+      ],
+    });
+    useAuthStore.setState({ status: 'signedOut', token: null, tokenServerId: null });
+    await renderNavigator();
+    await fireEvent.press(screen.getByTestId('button-change-server'));
+    expect(await screen.findByTestId('input-server-address')).toBeOnTheScreen();
+    await act(async () => {
+      useServerStore.setState({ activeServerId: OTHER });
+    });
+    expect(await screen.findByText('Server: other.test.example')).toBeOnTheScreen();
+    expect(screen.queryByTestId('input-server-address')).toBeNull();
+  });
+
   it('switches stacks when the stores change, with no navigate call', async () => {
     useServerStore.setState({ status: 'ready', activeServerId: null, servers: [] });
     useAuthStore.setState({ status: 'signedOut' });
@@ -141,19 +199,24 @@ describe('bootstrapApp', () => {
 
   it('reads the servers before the token, and lands signed in without any network call', async () => {
     await writeServers(record);
-    await setSession(TEST_SERVER_ID, 'stored-token');
+    await setToken(TEST_SERVER_ID, 'stored-token');
     const fetchMock = jest.fn();
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     const getPassword = jest.mocked(Keychain).getGenericPassword;
     getPassword.mockClear();
     await bootstrapApp();
     const order = getPassword.mock.calls.map((c) => (c[0] as { service: string }).service);
-    expect(order).toEqual(['smart-home.servers', 'smart-home.session']);
+    // servers first, then the legacy-token check of the migration, then this server's token
+    expect(order).toEqual([
+      'smart-home.servers',
+      'smart-home.session',
+      `smart-home.session.${TEST_SERVER_ID}`,
+    ]);
   });
 
   it('opens the Dashboard-ready state for a saved server and token', async () => {
     await writeServers(record);
-    await setSession(TEST_SERVER_ID, 'stored-token');
+    await setToken(TEST_SERVER_ID, 'stored-token');
     const fetchMock = jest.fn();
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     await bootstrapApp();
@@ -171,11 +234,35 @@ describe('bootstrapApp', () => {
     expect(useAuthStore.getState().status).toBe('signedOut');
   });
 
-  it('a token for another server is dropped', async () => {
+  it('a token for another saved server is not used for the active one', async () => {
     await writeServers(record);
-    await setSession('7d1f2a3b-1111-4222-8333-444455556666', 'other');
+    await setToken('7d1f2a3b-1111-4222-8333-444455556666', 'other');
     await bootstrapApp();
-    expect(useAuthStore.getState().status).toBe('signedOut');
+    expect(useAuthStore.getState()).toMatchObject({ status: 'signedOut', token: null });
+  });
+
+  it('migrates the single token of the previous build before the auth bootstrap', async () => {
+    await writeServers(record);
+    await Keychain.setGenericPassword(TEST_SERVER_ID, 'old-token', {
+      service: 'smart-home.session',
+    });
+    await bootstrapApp();
+    expect(useAuthStore.getState()).toMatchObject({ status: 'signedIn', token: 'old-token' });
+    await expect(Keychain.getGenericPassword({ service: 'smart-home.session' })).resolves.toBe(
+      false,
+    );
+  });
+
+  it('does not wait for the orphan sweep', async () => {
+    await writeServers(record);
+    let release!: () => void;
+    jest
+      .mocked(Keychain)
+      .getAllGenericPasswordServices.mockImplementationOnce(
+        () => new Promise<string[]>((resolve) => (release = () => resolve([]))),
+      );
+    await expect(bootstrapApp()).resolves.toBeUndefined();
+    release();
   });
 });
 
@@ -277,27 +364,9 @@ describe('signed-in tabs (design 003, 5.1)', () => {
     });
   });
 
-  it('registers the design preview only in development', async () => {
-    const loaded = jest.fn();
-    const load = (dev: boolean) => {
-      const previous = (globalThis as { __DEV__?: boolean }).__DEV__;
-      (globalThis as { __DEV__?: boolean }).__DEV__ = dev;
-      try {
-        jest.isolateModules(() => {
-          jest.doMock('../../src/screens/DesignPreviewScreen', () => {
-            loaded();
-            return { __esModule: true, default: () => null };
-          });
-          jest.requireActual('../../src/navigation/RootNavigator');
-        });
-      } finally {
-        (globalThis as { __DEV__?: boolean }).__DEV__ = previous;
-        jest.dontMock('../../src/screens/DesignPreviewScreen');
-      }
-    };
-    load(false);
-    expect(loaded).not.toHaveBeenCalled();
-    load(true);
-    expect(loaded).toHaveBeenCalledTimes(1);
+  it('has no DesignPreview route or screen module', () => {
+    expect(() => jest.requireActual('../../src/screens/DesignPreviewScreen')).toThrow(
+      /Cannot find module/,
+    );
   });
 });

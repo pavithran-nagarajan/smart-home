@@ -5,9 +5,19 @@ appId: com.smarthome.app
 ---
 - openLink:
     link: exp+smart-home-mobile-app://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081
-# Either the app or the dev-menu onboarding popup shows up first.
+# The app, the dev-menu onboarding popup, or (after app data is cleared) Android's "nearby
+# devices" permission prompt from the dev client shows up first. The app needs no such
+# permission, so the prompt is declined.
 - extendedWaitUntil:
-    visible: 'Welcome back|Good (morning|afternoon|evening).*|Connect your Smart Home server|Continue'
+    visible: 'Welcome back|Good (morning|afternoon|evening).*|Connect your Smart Home server|Choose a server|Continue|Don.t allow'
+    timeout: 120000
+- runFlow:
+    when:
+      visible: 'Don.t allow'
+    commands:
+      - tapOn: 'Don.t allow'
+- extendedWaitUntil:
+    visible: 'Welcome back|Good (morning|afternoon|evening).*|Connect your Smart Home server|Choose a server|Continue'
     timeout: 120000
 - runFlow:
     when:
@@ -15,7 +25,7 @@ appId: com.smarthome.app
     commands:
       - tapOn: 'Continue'
 - extendedWaitUntil:
-    visible: 'Welcome back|Good (morning|afternoon|evening).*|Connect your Smart Home server'
+    visible: 'Welcome back|Good (morning|afternoon|evening).*|Connect your Smart Home server|Choose a server'
     timeout: 60000
 # The dev client can pop its dev menu over the app on launch; close it with Back.
 - waitForAnimationToEnd:

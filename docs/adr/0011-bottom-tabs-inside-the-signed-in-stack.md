@@ -1,7 +1,7 @@
 # 0011 Bottom tabs (JS) nested inside the signed-in native stack, with a custom tab bar
 
 Date: 2026-12-15
-Status: Proposed
+Status: Proposed. 2026-12-16: the development-only `DesignPreview` screen mentioned below is removed (requirement 003, section 6a; design 003, 14.4); the rest stands.
 Requirement: [003 UI design system](../requirements/003-ui-design-system.md)
 Design: [003 UI design system](../design/003-ui-design-system.md)
 

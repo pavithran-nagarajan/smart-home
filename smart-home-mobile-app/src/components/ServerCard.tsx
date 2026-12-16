@@ -53,14 +53,28 @@ export default function ServerCard({ title, address, status, onSwitch, switchDis
           <View style={styles.statusRow} accessible accessibilityLabel={statusLabel}>
             <View style={[styles.dot, { backgroundColor: dot }]} />
             {status === 'offline' ? (
-              <AppText variant="label" color="textSecondary" style={styles.statusText}>
+              <AppText
+                variant="label"
+                color="textSecondary"
+                style={styles.statusText}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                testID="server-card-status"
+              >
                 <AppText variant="label" color="alertText">
                   {STATUS_OFFLINE}
                 </AppText>
                 {` · ${address}`}
               </AppText>
             ) : (
-              <AppText variant="label" color="textSecondary" style={styles.statusText}>
+              <AppText
+                variant="label"
+                color="textSecondary"
+                style={styles.statusText}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                testID="server-card-status"
+              >
                 {`${status === 'connected' ? STATUS_CONNECTED : STATUS_CHECKING} · ${address}`}
               </AppText>
             )}

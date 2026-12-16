@@ -105,4 +105,50 @@ describe('serverStore', () => {
     await expect(store().setHomeName(ID_A, 'Name')).resolves.toBeUndefined();
     expect(store().servers[0]?.homeName).toBe('Name');
   });
+
+  it('saveAndActivate returns the ids of entries dropped for using the same address', async () => {
+    await store().saveAndActivate({ serverId: ID_A, baseUrl: 'http://192.168.1.20:8000' });
+    await expect(
+      store().saveAndActivate({ serverId: ID_B, baseUrl: 'http://192.168.1.30:8000' }),
+    ).resolves.toEqual({ droppedIds: [] });
+    await expect(
+      store().saveAndActivate({ serverId: ID_B, baseUrl: 'http://192.168.1.20:8000' }),
+    ).resolves.toEqual({ droppedIds: [ID_A] });
+    expect(store().servers.map((s) => s.id)).toEqual([ID_B]);
+  });
+
+  describe('removeServer', () => {
+    beforeEach(async () => {
+      await store().saveAndActivate({ serverId: ID_A, baseUrl: 'http://192.168.1.20:8000' });
+      await store().saveAndActivate({ serverId: ID_B, baseUrl: 'http://192.168.1.30:8000' });
+    });
+
+    it('removes a non-active server and keeps the active one', async () => {
+      await store().removeServer(ID_A);
+      expect(store().servers.map((s) => s.id)).toEqual([ID_B]);
+      expect(store().activeServerId).toBe(ID_B);
+      expect((await readServers()).servers.map((s) => s.id)).toEqual([ID_B]);
+    });
+
+    it('removing the active server leaves no active server', async () => {
+      await store().removeServer(ID_B);
+      expect(store().servers.map((s) => s.id)).toEqual([ID_A]);
+      expect(store().activeServerId).toBeNull();
+      expect((await readServers()).activeServerId).toBeNull();
+    });
+
+    it('an unknown id is a no-op that writes nothing', async () => {
+      mocked.setGenericPassword.mockClear();
+      await store().removeServer('00000000-0000-4000-8000-000000000000');
+      expect(mocked.setGenericPassword).not.toHaveBeenCalled();
+      expect(store().servers).toHaveLength(2);
+    });
+
+    it('a write failure throws ServerStorageError and leaves the state unchanged', async () => {
+      mocked.setGenericPassword.mockResolvedValueOnce(false);
+      await expect(store().removeServer(ID_A)).rejects.toBeInstanceOf(ServerStorageError);
+      expect(store().servers).toHaveLength(2);
+      expect(store().activeServerId).toBe(ID_B);
+    });
+  });
 });

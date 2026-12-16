@@ -1,0 +1,11 @@
+# Empties a text field. Tapping a field puts the cursor where the tap lands (the middle of the
+# text), and eraseText only deletes before the cursor, so tap and erase twice: the second tap
+# lands past the end of the shorter leftover text.
+appId: com.smarthome.app
+---
+- tapOn:
+    id: ${FIELD_ID}
+- eraseText: 100
+- tapOn:
+    id: ${FIELD_ID}
+- eraseText: 100

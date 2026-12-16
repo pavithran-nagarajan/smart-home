@@ -1,0 +1,78 @@
+# E2E: rename the home. Needs the members test API on port 8003. The owner renames the home on
+# Account; Account and the Home server card show it; a member sees the new name with no Rename
+# button, and the server refuses their PATCH /home with 403 (host-side check). The last step puts
+# the old name back. Never clears app data.
+appId: com.smarthome.app
+env:
+  ADDRESS: 'localhost:8003'
+  PASSWORD: E2e-password-123
+  NEW_NAME: 'E2E Home Renamed'
+---
+- runFlow: subflows/launch-clean.yaml
+- runFlow:
+    file: subflows/use-server.yaml
+    env:
+      ADDRESS: ${ADDRESS}
+- runScript:
+    file: scripts/members-api.js
+    env:
+      MODE: seed
+      COUNT: '1'
+      PASSWORD: ${PASSWORD}
+- runFlow:
+    file: subflows/sign-in.yaml
+    env:
+      EMAIL: ${output.ownerEmail}
+      PASSWORD: ${PASSWORD}
+- tapOn:
+    id: 'card-account'
+- tapOn:
+    id: 'button-rename-home'
+- assertVisible: 'Rename your home'
+- runFlow:
+    file: subflows/clear-field.yaml
+    env:
+      FIELD_ID: 'input-home-name'
+- inputText: ${NEW_NAME}
+- hideKeyboard
+- tapOn:
+    id: 'button-save-home-name'
+- extendedWaitUntil:
+    notVisible: 'Rename your home'
+    timeout: 20000
+- assertVisible: ${NEW_NAME}
+# The Home server card shows it too.
+- pressKey: Back
+- assertVisible:
+    id: 'server-card'
+- assertVisible: ${NEW_NAME}
+# A member sees the name and no Rename button.
+- runFlow: subflows/logout.yaml
+- runFlow:
+    file: subflows/sign-in.yaml
+    env:
+      EMAIL: ${output.m1Email}
+      PASSWORD: ${PASSWORD}
+- tapOn:
+    id: 'card-account'
+- assertVisible: ${NEW_NAME}
+- assertNotVisible:
+    id: 'button-rename-home'
+# Host-side check: the server refuses a member's rename.
+- runScript:
+    file: scripts/members-api.js
+    env:
+      MODE: check
+      CHECK: rename-forbidden
+      TOKEN: ${output.m1Token}
+      PASSWORD: ${PASSWORD}
+# Put the old name back (a fixed name when the seed did not report one: never reset to empty).
+- evalScript: "${output.restoreName = output.homeName || 'E2E Home'}"
+- runScript:
+    file: scripts/members-api.js
+    env:
+      MODE: act
+      ACTION: set-home-name
+      OWNER_TOKEN: ${output.ownerToken}
+      NAME: ${output.restoreName}
+      PASSWORD: ${PASSWORD}

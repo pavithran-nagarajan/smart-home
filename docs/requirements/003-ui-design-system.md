@@ -69,6 +69,13 @@ Existing app components are restyled to the system; new ones are added:
 - **Server, Login, Register, Members, Account** keep their behaviour and wording and are restyled to the system.
   They do not show the bottom bar except where the design places it (Members and Account open on top of it).
 
+## 6a. Fixes after the first review (added 2026-12-16)
+- The "Soon" badge sits vertically centred in its row, on the right (it was stuck to the top of the row).
+- Bottom bar: each tab's icon and label are centred in the tab. The selected tab shows a rounded pill centred
+  behind its icon (as in the reference picture), not a square block.
+- The server address on the Home server card stays on one line (shortened with "..." if it does not fit).
+- Remove the "Developer > Design preview" option from Settings, and the design preview screen itself.
+
 ## 7. Out of scope
 - Real devices, rooms, scenes, automations, thermostat or brightness control (components only, no data).
 - Changing any API, server behaviour or user-facing rules from 001 and 002.
@@ -87,4 +94,6 @@ Existing app components are restyled to the system; new ones are added:
 - No screen has more than one primary button, and every touch target is at least 48 × 48 (checked by tests).
 - Server setup, login, registration, members and account features behave exactly as before; all existing unit
   tests and Maestro flows still pass (updated only for changed layout, not changed behaviour).
+- "Soon" badges are vertically centred in their rows; the selected tab's pill is centred behind its icon.
+- Settings has no Developer section or Design preview.
 - No new native module that would force a rebuild unless the design says so and explains why.

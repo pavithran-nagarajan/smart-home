@@ -26,9 +26,16 @@ export interface ServerState {
   /**
    * Upsert by server id (a known server gets its new address), drop any other entry that used
    * the same address, make it active, write, and only then update the state.
-   * Throws ServerLimitError (E11) or ServerStorageError (E9); the state stays unchanged.
+   * Returns the ids of the other entries dropped because they used the same address (the auth
+   * store deletes their tokens). Throws ServerLimitError (E11) or ServerStorageError (E9); the
+   * state stays unchanged.
    */
-  saveAndActivate: (target: ServerTarget) => Promise<void>;
+  saveAndActivate: (target: ServerTarget) => Promise<{ droppedIds: string[] }>;
+  /**
+   * Forget a saved server. `activeServerId` becomes null if it was the active one. Unknown id:
+   * no-op. Throws ServerStorageError (E9) and leaves the state unchanged on failure.
+   */
+  removeServer: (serverId: string) => Promise<void>;
   /** Throws ServerLimitError (E11) if activating `target` would exceed the cap. No side effects. */
   assertCanActivate: (target: ServerTarget) => void;
   /** Cache the home name for the server list. The write is best effort. */
@@ -86,7 +93,21 @@ export const useServerStore = create<ServerState>()((set, get) => ({
       const now = new Date().toISOString();
       const servers = planActivation(get().servers, serverId, baseUrl, now);
       await writeServers({ v: 1, activeServerId: serverId, servers });
+      const droppedIds = get()
+        .servers.filter((s) => s.id !== serverId && !servers.some((n) => n.id === s.id))
+        .map((s) => s.id);
       set({ servers, activeServerId: serverId });
+      return { droppedIds };
+    }),
+
+  removeServer: (serverId) =>
+    enqueue(async () => {
+      const { servers, activeServerId } = get();
+      if (!servers.some((s) => s.id === serverId)) return;
+      const next = servers.filter((s) => s.id !== serverId);
+      const nextActive = activeServerId === serverId ? null : activeServerId;
+      await writeServers({ v: 1, activeServerId: nextActive, servers: next });
+      set({ servers: next, activeServerId: nextActive });
     }),
 
   setHomeName: (serverId, name) =>

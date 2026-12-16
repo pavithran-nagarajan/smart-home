@@ -25,3 +25,21 @@ export function phoneLengthMessage(country: PhoneCountry): string {
   const article = String(country.digits).startsWith('8') ? 'an' : 'a';
   return `Enter ${article} ${country.digits}-digit phone number for ${country.name}.`;
 }
+
+/**
+ * Split a stored E.164 phone into its country and digits. Null when the value is empty, has an
+ * unknown dial code, or does not have exactly the country's number of ASCII digits.
+ */
+export function splitPhone(
+  e164: string | null,
+): { country: PhoneCountryIso; digits: string } | null {
+  if (!e164) return null;
+  for (const country of PHONE_COUNTRIES) {
+    if (!e164.startsWith(country.dialCode)) continue;
+    const digits = e164.slice(country.dialCode.length);
+    if (/^[0-9]+$/.test(digits) && digits.length === country.digits) {
+      return { country: country.iso, digits };
+    }
+  }
+  return null;
+}

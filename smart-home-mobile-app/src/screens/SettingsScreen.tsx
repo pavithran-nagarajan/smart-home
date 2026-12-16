@@ -16,9 +16,6 @@ import type { ThemePreference } from '../theme/theme';
 import { useThemePreference } from '../theme/ThemeProvider';
 import {
   APPEARANCE,
-  DESIGN_PREVIEW,
-  DESIGN_PREVIEW_SUBTITLE,
-  DEVELOPER,
   SETTINGS_ACCOUNT_SUBTITLE,
   SETTINGS_MEMBERS_SUBTITLE,
   SETTINGS_TITLE,
@@ -124,22 +121,6 @@ export default function SettingsScreen({ navigation }: Props) {
             onPress={() => navigation.navigate('SwitchServer')}
           />
         </ListGroup>
-
-        {__DEV__ ? (
-          <>
-            <SectionHeader title={DEVELOPER} />
-            <ListGroup>
-              <ListRow
-                testID="settings-design-preview"
-                icon="palette"
-                title={DESIGN_PREVIEW}
-                subtitle={DESIGN_PREVIEW_SUBTITLE}
-                trailing="chevron"
-                onPress={() => navigation.navigate('DesignPreview')}
-              />
-            </ListGroup>
-          </>
-        ) : null}
       </ScrollView>
     </SafeAreaView>
   );

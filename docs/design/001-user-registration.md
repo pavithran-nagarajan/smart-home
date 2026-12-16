@@ -4,6 +4,7 @@ Requirement: [docs/requirements/001-user-registration.md](../requirements/001-us
 Also reads: [000 Product goals](../requirements/000-product-goals.md), [requirements README (standing decisions)](../requirements/README.md)
 ADRs: [0001 Opaque session tokens](../adr/0001-opaque-server-side-session-tokens.md), [0002 SQLite WAL + async SQLAlchemy](../adr/0002-sqlite-wal-async-sqlalchemy.md), [0003 Home membership and registration policy](../adr/0003-home-membership-and-registration-policy.md) (partly superseded by 0005), [0004 Phone as E.164 with a country allow-list](../adr/0004-phone-stored-as-e164-with-country-allowlist.md), [0005 One server is one home](../adr/0005-one-server-is-one-home.md), [0006 Server address entered in the app](../adr/0006-server-address-entered-in-app.md)
 Status: Draft for review. Date: 2026-12-12. Updated 2026-12-13 for the phone change in the requirement (country-code dropdown plus a digits-only number). See Q4, Q12 to Q15, sections 5.2, 8, 9, 10 and 11, and tasks T21 to T25.
+**Updated 2026-12-16:** the requirement now keeps one sign-in per saved server and lets the user remove a saved server. This reverses Q18 and the "only one token" rules in 8.2, 8.3 and 8.4. The new design is in [001-002-update-sign-ins-and-edit-details.md](001-002-update-sign-ins-and-edit-details.md) (ADR 0012); text it replaces here is marked **Superseded (2026-12-16)**.
 Updated again 2026-12-13 for the **product-model change** (server setup in the app, one server is one home, no homes table). See Q16 to Q18, sections 1, 3, 5 (common rules, shared schemas, 5.1a, 5.2, 5.3, 5.5, 5.6), 7, 8.1 to 8.6, 9, 10, 11, 12, and tasks T26 to T39. Text replaced by this change is marked **Superseded (2026-12-13)** and kept so the history of built tasks T1 to T25 still reads correctly.
 
 ---
@@ -45,7 +46,7 @@ These decisions were made where the requirement is silent. Each one should be co
 | Q15 | Spaces, dashes or a pasted "+91" inside the number field? | Leading and trailing spaces are trimmed. Anything else that is not a digit (inner spaces, `-`, `+`, brackets) shows the error "Use digits only, without the country code." The app does not silently remove characters, so the user sees exactly the number that is saved. The input uses the `number-pad` keyboard, so in practice only pasting can produce non-digits. |
 | Q16 | (2026-12-13) Which server addresses may use plain `http://`? | **Confirmed by user 2026-12-13.** Decision: `https://` always works; `http://` only for home-network hosts (private IPv4 10/8, 172.16/12, 192.168/16, loopback, link-local, IPv6 ULA and link-local, `localhost`, `*.local`) and Tailscale (100.64.0.0/10, `*.ts.net`). The same rule applies in dev and release builds. Release builds need cleartext switched on app-wide by a small local config plugin and a native rebuild (T39), because Android cannot limit cleartext to IP ranges (ADR 0006). The alternative, https only, would force every household to set up certificates even on their own Wi-Fi. |
 | Q17 | (2026-12-13) Who may register on a server, now that a new account joins **this** home? | **Confirmed by user 2026-12-13.** Decision for stage 1: keep Q2 as confirmed (open while `REGISTRATION_ENABLED=true`). The first account on a server becomes `owner`; every later account becomes `member` of the same home. In stage 1 a member sees nothing private, but from the camera stage on a member would see the cameras. So: (a) the README tells the owner to register on the home Wi-Fi before turning on the tunnel, and to set `REGISTRATION_ENABLED=false` once the family is registered; (b) "owner approves new members" is listed under Later and must be decided before the camera stage. |
-| Q18 | (2026-12-13) Does switching back to a server you used before need a new sign-in? | **Confirmed by user 2026-12-13.** Decision: yes, as the requirement describes ("server page, then Login"). The app keeps a token only for the active server; switching revokes the old session (best effort) and deletes its token. Choosing the server you are already connected to just closes the server page. Keeping one token per server (instant switching, no re-login) is listed under Later. |
+| Q18 | (2026-12-13) Does switching back to a server you used before need a new sign-in? | **Superseded (2026-12-16) by the requirement change: no; one sign-in is kept per saved server (ADR 0012, [update design](001-002-update-sign-ins-and-edit-details.md)).** Old decision, confirmed by user 2026-12-13: yes, as the requirement describes ("server page, then Login"). The app keeps a token only for the active server; switching revokes the old session (best effort) and deletes its token. Choosing the server you are already connected to just closes the server page. Keeping one token per server (instant switching, no re-login) is listed under Later. |
 
 Decisions for the product-model change that do not need the user (2026-12-13; reasons in the sections named):
 - The address check is a new unauthenticated `GET /api/v1/server-info` with a product marker, an API version and a `server_id`. `/health` stays a plain liveness probe (5.1a).
@@ -620,7 +621,7 @@ DEFAULT_PHONE_COUNTRY: PhoneCountryIso = 'IN'      // Q12
 ```
 - `readServers()`: parse and validate with zod. Missing, unreadable or invalid gives `{ v: 1, activeServerId: null, servers: [] }` (first run) and a dev-only warning. An `activeServerId` that is not in the list becomes null.
 - `writeServers(record)`: throws if the keychain refuses; callers show E9 and keep the old state.
-- At most 20 servers (E11). Removing saved servers is under Later.
+- At most 20 servers (E11). ~~Removing saved servers is under Later.~~ (2026-12-16: removing is designed in the [update design](001-002-update-sign-ins-and-edit-details.md), 4.8.)
 
 **Server store** `src/store/serverStore.ts` (zustand, T31):
 - State: `status: 'booting' | 'ready'`, `servers: SavedServer[]`, `activeServerId: string | null`; selector `activeServer()`.
@@ -632,7 +633,7 @@ DEFAULT_PHONE_COUNTRY: PhoneCountryIso = 'IN'      // Q12
 **Session token** `src/auth/tokenStorage.ts` (changed, T32): same keychain service `smart-home.session`, but the username is now the `server_id` the token was issued by.
 - `getSession(): Promise<{ serverId: string; token: string } | null>`; `setSession(serverId, token)`; `clearSession()`.
 - An entry from an older build (username `session`, not a UUID) is treated as no token and cleared. The developer's phone therefore shows the server page once after this change.
-- Only one token is kept: the one for the active server (Q18).
+- Only one token is kept: the one for the active server (Q18). **Superseded (2026-12-16):** one keychain entry per saved server, `smart-home.session.<server_id>`, with migration of this entry ([update design](001-002-update-sign-ins-and-edit-details.md) 4.2, ADR 0012).
 
 ### 8.3 Auth store and API client (changed 2026-12-13)
 **`authStore`** (T32):
@@ -640,6 +641,7 @@ DEFAULT_PHONE_COUNTRY: PhoneCountryIso = 'IN'      // Q12
 - `bootstrap(activeServerId)`: read the session. If there is none, or its `serverId` differs from `activeServerId`, clear it and set `signedOut`. Otherwise `signedIn`.
 - `signIn(auth, serverId)`: `serverId` is the active server id captured when the login or register request was **sent**. If the active server changed meanwhile, the token is dropped. Otherwise save the session, seed `['me']` with `{ user: auth.user, home: auth.home }` and set `signedIn`.
 - `signOut()`: unchanged, plus `clearSession()`.
+- **Superseded (2026-12-16):** `switchToServer` is replaced by `openServer` (no revoke of the old session, probe of the stored sign-in) and a new `removeServer`; see the [update design](001-002-update-sign-ins-and-edit-details.md) 4.5.
 - New `switchToServer(target: { serverId; baseUrl })` (T34):
   1. If `target.serverId` is the active server: `saveAndActivate(target)` (updates the address if it changed) and return `'same'`. The session stays valid because the token is bound to the server id, which was just re-verified.
   2. Otherwise, if signed in: `POST /auth/logout` to the **current** server with the current token, 5 s timeout, errors ignored. Then `signOut()`.
@@ -887,7 +889,7 @@ E2E (`smart-home-mobile-app/e2e/`, Maestro on an Android emulator against a loca
 - Edit profile and rename home. Invite family members (`home_members.role = member`).
 - (2026-12-13) **Owner approval of new members** (or invite codes) before the camera stage, because any new account on a server joins that home (Q17). Also a one-time setup code printed in the server log for the first (owner) registration, so a stranger cannot become owner of a freshly exposed server.
 - (2026-12-13) Owner screens to remove a member (delete the `home_members` row) and to hand over ownership.
-- (2026-12-13) Remove or rename a saved server in the app; one token per saved server for instant switching (Q18).
+- (2026-12-13) Remove or rename a saved server in the app; one token per saved server for instant switching (Q18). **2026-12-16: remove and one token per server are now designed in the [update design](001-002-update-sign-ins-and-edit-details.md); renaming a saved server stays Later.**
 - (2026-12-13) License check against the vendor's server, bound to `server_id` and surfaced through `server-info` and `/me` (section 9). Needs its own requirement and ADR, including what happens when the home has no internet.
 - (2026-12-13) QR code or LAN discovery (mDNS) to fill in the server address instead of typing it.
 - (2026-12-13) Certificate pinning or trust-on-first-use for self-signed https servers on the LAN.

@@ -1,3 +1,4 @@
+import { toggleTrackColors } from '../../src/components/Toggle';
 import { contrastRatio } from '../../src/theme/contrast';
 import {
   DARK_THEME,
@@ -102,7 +103,7 @@ describe('the developer notes about the design table', () => {
 
 // ---- Non-text contrast of the Toggle (WCAG 1.4.11): the track is what shows the control ----------
 // The design table only checks `primary` as a track (5.79 / 4.41). DeviceCard toggles use the
-// state colours and `deviceOff` as the track.
+// state text colours as the on-track and `outlineStrong` as the off-track.
 describe('Toggle tracks against the surface (3:1)', () => {
   const device = ['lightOn', 'cooling', 'heating', 'secure', 'alert'] as const;
 
@@ -113,35 +114,15 @@ describe('Toggle tracks against the surface (3:1)', () => {
     );
   });
 
-  it('dark: every device on-track is at least 3:1', () => {
+  // The tracks the Toggle really uses (toggleTrackColors), for every tone and both themes.
+  it.each(themes)('%s: every device on-track and the off-track are at least 3:1', (_s, theme) => {
     for (const key of device) {
       expect(
-        contrastRatio(DARK_THEME.state[key], DARK_THEME.colors.surface),
+        contrastRatio(toggleTrackColors(theme, key).on, theme.colors.surface),
       ).toBeGreaterThanOrEqual(3);
     }
-  });
-
-  it.failing('dark: the device off-track (state.deviceOff, 2.74) is at least 3:1', () => {
     expect(
-      contrastRatio(DARK_THEME.state.deviceOff, DARK_THEME.colors.surface),
-    ).toBeGreaterThanOrEqual(3);
-  });
-
-  it.failing.each(['lightOn', 'cooling', 'heating', 'secure'] as const)(
-    'light: the %s device on-track is at least 3:1',
-    (key) => {
-      expect(
-        contrastRatio(LIGHT_THEME.state[key], LIGHT_THEME.colors.surface),
-      ).toBeGreaterThanOrEqual(3);
-    },
-  );
-
-  it('light: the alert on-track and the off-track are at least 3:1', () => {
-    expect(
-      contrastRatio(LIGHT_THEME.state.alert, LIGHT_THEME.colors.surface),
-    ).toBeGreaterThanOrEqual(3);
-    expect(
-      contrastRatio(LIGHT_THEME.state.deviceOff, LIGHT_THEME.colors.surface),
+      contrastRatio(toggleTrackColors(theme, 'lightOn').off, theme.colors.surface),
     ).toBeGreaterThanOrEqual(3);
   });
 });

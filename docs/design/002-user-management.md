@@ -4,6 +4,7 @@ Requirement: [docs/requirements/002-user-management.md](../requirements/002-user
 Also reads: [001 Registration, login and dashboard](../requirements/001-user-registration.md), [000 Product goals](../requirements/000-product-goals.md), [requirements README (standing decisions)](../requirements/README.md), [design 001](001-user-registration.md) (the conventions, error format, client and navigation this design builds on)
 ADRs: [0007 Several owners per home, and the "at least one owner" rule](../adr/0007-multiple-owners-and-last-owner-rule.md) (new), [0008 Registration switch stored on the server](../adr/0008-registration-switch-stored-on-server.md) (new), [0005 One server is one home](../adr/0005-one-server-is-one-home.md) (partly superseded by 0007), [0003 Home membership and registration policy](../adr/0003-home-membership-and-registration-policy.md) (partly superseded by 0008), [0001 Opaque session tokens](../adr/0001-opaque-server-side-session-tokens.md), [0002 SQLite WAL + async SQLAlchemy](../adr/0002-sqlite-wal-async-sqlalchemy.md)
 Status: Draft for review. Date: 2026-12-14. Built on HEAD 8de8b9a (design 001 tasks T1 to T38 done).
+**Updated 2026-12-16:** requirement item 8 "Edit my details" (own name, email, phone; owners rename the home) is designed in [001-002-update-sign-ins-and-edit-details.md](001-002-update-sign-ins-and-edit-details.md) (ADR 0013). It supersedes "Editing name, email, phone" in 1 (out of scope) and "Read-only" in 8.8.
 
 ---
 
@@ -432,7 +433,7 @@ Refusals (the server's message is shown as is; the app's copies match section 5.
   - Home (`me.home.name`, hidden when null)
   - Server (`displayAddress`)
   
-  Read-only. Editing is out of scope.
+  Read-only. Editing is out of scope. **Superseded (2026-12-16):** an "Edit" link and an owner-only "Rename" for the home are added ([update design](001-002-update-sign-ins-and-edit-details.md) 4.9).
 - Section heading "Delete my account". Text: "This deletes your account from this home server and signs you out on all your devices. This can't be undone."
   - **Member, or owner with another owner**: `PrimaryButton` variant `danger` "Delete my account" (testID `button-delete-my-account`).
   - **Last owner** (role owner and `['members']` gives `owner_count === 1`): no button. Instead: "You're the only owner of this home, so you can't delete your account yet. A home needs at least one owner. Make someone else an owner on the Members page first." and a link button "Go to Members" (navigates to Members).

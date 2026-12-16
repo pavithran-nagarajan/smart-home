@@ -163,14 +163,14 @@ describe('Toggle', () => {
     expect(props.thumbTintColor).toBe(DARK_THEME.colors.thumb);
   });
 
-  it('uses state colours for a device tone', async () => {
+  it('uses the state text colour as the on-track of a device tone, outlineStrong when off', async () => {
     await renderIn(
       <Toggle value onValueChange={jest.fn()} accessibilityLabel="A" tone="cooling" />,
       'light',
     );
     const props = screen.getByRole('switch').props;
-    expect(props.tintColor).toBe(LIGHT_THEME.state.deviceOff);
-    expect(props.onTintColor).toBe(LIGHT_THEME.state.cooling);
+    expect(props.tintColor).toBe(LIGHT_THEME.colors.outlineStrong);
+    expect(props.onTintColor).toBe(LIGHT_THEME.stateText.cooling);
   });
 
   it('is disabled and reports it', async () => {

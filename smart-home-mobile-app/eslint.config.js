@@ -12,7 +12,12 @@ const GUARDED_FILES = [
 ];
 
 const COLOR_MESSAGE = 'Use a theme colour (theme.colors / state), not a hex literal.';
-const SIZE_PROPS = String.raw`^(fontSize|lineHeight|letterSpacing|margin(Top|Bottom|Left|Right|Start|End|Horizontal|Vertical)?|padding(Top|Bottom|Left|Right|Start|End|Horizontal|Vertical)?|gap|rowGap|columnGap|border(Top|Bottom|Left|Right)?Width|border(TopLeft|TopRight|BottomLeft|BottomRight)?Radius|width|height|min(Width|Height)|max(Width|Height)|top|bottom|left|right|start|end|elevation|opacity)$`;
+const SIZE_NAMES = String.raw`^(fontSize|lineHeight|letterSpacing|(margin|padding)(Top|Bottom|Left|Right|Start|End|Horizontal|Vertical|Inline|Block)?(Start|End)?|gap|rowGap|columnGap|flexBasis|shadowRadius|outlineWidth|outlineOffset|border(Top|Bottom|Left|Right|Start|End)?Width|border(Top|Bottom|Start|End)?(Left|Right|Start|End)?Radius|width|height|min(Width|Height)|max(Width|Height)|top|bottom|left|right|start|end|inset(Horizontal|Vertical|Block|Inline)?(Start|End|Top|Bottom|Left|Right)?|elevation|opacity)$`;
+// A property whose key is the identifier or the string: { fontSize: 1 } and { 'fontSize': 1 }.
+const sizeProp = `:matches(Property[key.name=/${SIZE_NAMES}/], Property[key.value=/${SIZE_NAMES}/])`;
+const colorProp = String.raw`:matches(Property[key.name=/[cC]olor$/], Property[key.value=/[cC]olor$/])`;
+const NUMBER = String.raw`Literal[raw=/^[0-9.]/]:not([value=0])`;
+const COLOR_STRING = String.raw`Literal[raw=/^['"]/]:not([value='transparent'])`;
 // AppText / Icon take a colour *name* from the theme; those names are not colour literals.
 const TOKEN_NAMES = String.raw`^(textPrimary|textSecondary|primaryText|alertText|onPrimaryFill|onAlertFill|soonText|state\.[A-Za-z]+)$`;
 
@@ -30,7 +35,16 @@ const RESTRICTED_SYNTAX = [
     message: COLOR_MESSAGE,
   },
   {
-    selector: String.raw`Property[key.name=/[cC]olor$/] > Literal[raw=/^['"]/]:not([value='transparent'])`,
+    selector: `${colorProp} > ${COLOR_STRING}`,
+    message: 'Colours come from the theme.',
+  },
+  {
+    // A colour name inside a conditional or a fallback: on ? 'orange' : x, a ?? 'red'.
+    selector: `${colorProp} :matches(ConditionalExpression > ${COLOR_STRING}.consequent, ConditionalExpression > ${COLOR_STRING}.alternate, LogicalExpression > ${COLOR_STRING})`,
+    message: 'Colours come from the theme.',
+  },
+  {
+    selector: `${colorProp} > TemplateLiteral[expressions.length=0]:not([quasis.0.value.raw='transparent'])`,
     message: 'Colours come from the theme.',
   },
   {
@@ -38,15 +52,38 @@ const RESTRICTED_SYNTAX = [
     message: 'Colours come from the theme.',
   },
   {
-    selector: `Property[key.name=/${SIZE_PROPS}/] > Literal[raw=/^[0-9.]/]:not([value=0])`,
+    selector: `${sizeProp} > ${NUMBER}`,
     message: 'Use a token from theme.space / radius / size / type.',
   },
   {
-    selector: `Property[key.name=/${SIZE_PROPS}/] > UnaryExpression[operator='-'] > Literal`,
+    selector: `${sizeProp} > UnaryExpression[operator='-'] > Literal`,
     message: 'Use a token from theme.space / radius / size / type.',
   },
   {
-    selector: 'Property[key.name=/^(fontWeight|fontFamily)$/]',
+    // A number inside a conditional or arithmetic: big ? 18 : 14, t.space.md + 3.
+    selector: `${sizeProp} :matches(ConditionalExpression > ${NUMBER}.consequent, ConditionalExpression > ${NUMBER}.alternate, LogicalExpression > ${NUMBER}, BinaryExpression[operator=/^[-+*/%]$/] > ${NUMBER})`,
+    message: 'Use a token from theme.space / radius / size / type.',
+  },
+  {
+    selector: `JSXAttribute[name.name='size'] > JSXExpressionContainer > ${NUMBER}`,
+    message: 'Use a size token (theme.size), not a number.',
+  },
+  {
+    selector: `MemberExpression[object.callee.name='require'][object.arguments.0.value='react-native'][property.name=/^(Text|TextInput|Switch|StatusBar)$/]`,
+    message: 'Use AppText / TextField / Toggle / ThemedStatusBar.',
+  },
+  {
+    selector: `VariableDeclarator[init.callee.name='require'][init.arguments.0.value='react-native'] > Identifier.id`,
+    message:
+      "Import names from 'react-native' with import { ... } so the design rules can check them.",
+  },
+  {
+    selector: `VariableDeclarator[init.callee.name='require'][init.arguments.0.value='react-native'] > ObjectPattern > Property[key.name=/^(Text|TextInput|Switch|StatusBar)$/]`,
+    message: 'Use AppText / TextField / Toggle / ThemedStatusBar.',
+  },
+  {
+    selector:
+      ':matches(Property[key.name=/^(fontWeight|fontFamily)$/], Property[key.value=/^(fontWeight|fontFamily)$/])',
     message: 'Use AppText variants; Inter weights are separate families.',
   },
   {

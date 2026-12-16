@@ -17,6 +17,18 @@ In scope:
   - After the server is registered, the app goes to the Login page (with the link to Register).
   - A user can have more than one server. The main page (Dashboard) has a "Switch server" option. It opens the
     server page, where the user picks a saved server or registers a new one, and then the Login page for that server.
+- Stay signed in to every saved server (added 2026-12-16, replaces "sign in again when switching"):
+  - The app keeps a separate sign-in for each saved server. A user signed in to three servers can switch
+    between them without signing in again.
+  - Switching to a server with a working sign-in opens that server's Dashboard straight away.
+  - If that sign-in has expired, or the account was deleted on that server, switching opens that server's
+    Login page with a short message explaining why.
+  - Logout signs out of the current server only; sign-ins to other saved servers are kept.
+- Remove a saved server (added 2026-12-16):
+  - The server page lets the user remove any saved server, after a plain-word confirmation.
+  - Removing a server signs out of it (the server is told the session is finished, when it can be reached) and
+    deletes its saved address and sign-in from the phone.
+  - Removing the server currently in use returns to the server page.
 - Registration page: name, email, phone (optional), password, confirm password.
 - Phone is entered as two fields (changed 2026-12-13):
   - Country code: a dropdown with only two choices, in alphabetical order of country name: India (+91), then Singapore (+65).
@@ -49,6 +61,11 @@ Acceptance criteria:
   the address and opens the Login page.
 - After closing and reopening the app, the saved server is used without asking again.
 - All API calls go to the saved server; the app has no built-in server address.
-- From the Dashboard, "Switch server" leads to the server page and then the Login page for the chosen server.
+- From the Dashboard, "Switch server" leads to the server page. Choosing a saved server where the user is still
+  signed in opens its Dashboard without signing in again; otherwise it opens the Login page for that server.
+- With three saved servers all signed in, the user can switch A to B to C and back to A with no Login page.
+- Logout on one server leaves the other saved servers signed in.
+- A saved server can be removed from the server page after confirmation; its sign-in is ended and nothing about
+  it stays on the phone.
 - The server database has no homes table; users and their household roles are stored without a home link.
 - Works on Android.

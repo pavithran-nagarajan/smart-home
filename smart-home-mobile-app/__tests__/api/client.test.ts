@@ -338,3 +338,37 @@ describe('shouldRetry', () => {
     expect(shouldRetry(0, new ApiError(500, 'internal_error', 'x'))).toBe(true);
   });
 });
+
+describe('request with an explicit session', () => {
+  const OTHER = 'https://other.test.example';
+
+  it('sends that bearer to the explicit address and never calls onUnauthorized on 401', async () => {
+    token = 'active-token';
+    fetchMock.mockResolvedValue(jsonResponse(401, { error: { code: 'x', message: 'y' } }));
+    await expect(
+      request('/x', {
+        baseUrl: OTHER,
+        auth: false,
+        session: { serverId: 'srv-b', token: 'tok-b' },
+      }),
+    ).rejects.toMatchObject({ status: 401 });
+    const { url, headers } = lastCall();
+    expect(url).toBe(`${OTHER}/x`);
+    expect(headers.Authorization).toBe('Bearer tok-b');
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('throws without an explicit baseUrl', async () => {
+    await expect(
+      request('/x', { auth: false, session: { serverId: 'srv-b', token: 'tok-b' } }),
+    ).rejects.toThrow(/explicit session/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('throws together with auth: true', async () => {
+    await expect(
+      request('/x', { baseUrl: OTHER, session: { serverId: 'srv-b', token: 'tok-b' } }),
+    ).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

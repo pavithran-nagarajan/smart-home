@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
 import BottomNavBar, { type BottomNavItem } from '../../src/components/BottomNavBar';
@@ -79,6 +79,30 @@ describe('ListRow', () => {
     await render(<ListRow title="X" trailing={<Text>TRAIL</Text>} />);
     expect(screen.getByText('TRAIL')).toBeOnTheScreen();
   });
+
+  it.each([
+    ['chevron', 'chevron'],
+    ['soon', 'soon'],
+    ['custom', <Text key="t">TRAIL</Text>],
+  ] as const)('wraps %s trailing in a centred wrapper', async (_name, trailing) => {
+    await render(<ListRow title="X" subtitle="y" trailing={trailing} testID="r" />);
+    expect(screen.getByTestId('r')).toHaveStyle({ alignItems: 'center' });
+    expect(screen.getByTestId('r-trailing')).toHaveStyle({
+      alignSelf: 'center',
+      justifyContent: 'center',
+      alignItems: 'flex-end',
+    });
+  });
+
+  it('puts the Soon pill inside the trailing wrapper', async () => {
+    await render(<ListRow title="X" trailing="soon" testID="r" />);
+    expect(within(screen.getByTestId('r-trailing')).getByText('Soon')).toBeOnTheScreen();
+  });
+
+  it('has no trailing wrapper without a trailing element', async () => {
+    await render(<ListRow title="X" testID="r" />);
+    expect(screen.queryByTestId('r-trailing')).toBeNull();
+  });
 });
 
 describe('ListGroup', () => {
@@ -153,6 +177,28 @@ describe('ServerCard', () => {
     expect(screen.getByLabelText(label)).toBeOnTheScreen();
     expect(screen.getByTestId('server-card')).toHaveTextContent(text, { exact: false });
   });
+
+  it.each(['connected', 'offline', 'checking'] as const)(
+    '%s keeps the status on one line with a tail ellipsis',
+    async (status) => {
+      await render(
+        <ServerCard
+          title="H"
+          address="https://homeserver.tailnet-abcdef.ts.net/smarthome"
+          status={status}
+          onSwitch={() => undefined}
+        />,
+      );
+      const line = screen.getByTestId('server-card-status');
+      expect(line.props.numberOfLines).toBe(1);
+      expect(line.props.ellipsizeMode).toBe('tail');
+      expect(
+        screen.getByLabelText(
+          new RegExp('https://homeserver\\.tailnet-abcdef\\.ts\\.net/smarthome'),
+        ),
+      ).toBeOnTheScreen();
+    },
+  );
 
   it('draws Offline in alertText and the address in textSecondary', async () => {
     await render(
@@ -252,6 +298,40 @@ describe('BottomNavBar', () => {
       minHeight: 64,
     });
     expect(screen.getByRole('tab', { name: 'Home' })).toHaveStyle({ minHeight: 48, flex: 1 });
+  });
+
+  it('centres each item and draws a 64 x 32 pill with a half-height radius', async () => {
+    await render(<BottomNavBar items={ITEMS} activeKey="Home" onSelect={() => undefined} />);
+    for (const id of ['tab-home', 'tab-rooms']) {
+      expect(screen.getByTestId(id)).toHaveStyle({
+        alignItems: 'center',
+        justifyContent: 'center',
+      });
+    }
+    for (const id of ['tab-pill-home', 'tab-pill-rooms']) {
+      expect(screen.getByTestId(id)).toHaveStyle({
+        width: 64,
+        height: 32,
+        borderRadius: 16,
+        alignSelf: 'center',
+        alignItems: 'center',
+        justifyContent: 'center',
+      });
+    }
+  });
+
+  it('colours only the selected pill and keeps labels on one centred line', async () => {
+    await render(<BottomNavBar items={ITEMS} activeKey="Home" onSelect={() => undefined} />);
+    expect(screen.getByTestId('tab-pill-home')).toHaveStyle({
+      backgroundColor: DARK_THEME.colors.primaryContainer,
+    });
+    expect(screen.getByTestId('tab-pill-rooms')).not.toHaveStyle({
+      backgroundColor: DARK_THEME.colors.primaryContainer,
+    });
+    for (const label of ['Home', 'Rooms']) {
+      expect(screen.getByText(label).props.numberOfLines).toBe(1);
+      expect(screen.getByText(label)).toHaveStyle({ textAlign: 'center', alignSelf: 'center' });
+    }
   });
 });
 

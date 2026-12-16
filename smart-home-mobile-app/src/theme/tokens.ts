@@ -22,6 +22,7 @@ export const radius = {
   sheet: 28,
   tile: 12,
   pill: 999,
+  tabPill: 16,
 } as const;
 
 export const size = {

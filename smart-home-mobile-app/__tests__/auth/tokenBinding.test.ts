@@ -6,7 +6,7 @@ import { login } from '../../src/api/auth';
 import { getMe } from '../../src/api/me';
 import { queryClient } from '../../src/api/queryClient';
 import type { AuthOut } from '../../src/api/types';
-import { getSession } from '../../src/auth/tokenStorage';
+import { getToken } from '../../src/auth/tokenStorage';
 import { useAuthStore } from '../../src/store/authStore';
 import { bootstrapApp } from '../../src/store/bootstrap';
 import { useServerStore } from '../../src/store/serverStore';
@@ -37,6 +37,7 @@ let revoked = new Set<string>();
 let counter = 0;
 let loginGate: Promise<void> | null = null;
 let logoutBehavior: 'ok' | 'fail' | 'hang' = 'ok';
+let meBehavior: 'ok' | 'fail' | 'hang' = 'ok';
 
 function respond(status: number, body?: unknown) {
   return {
@@ -63,6 +64,12 @@ async function fakeFetch(url: string, init: RequestInit) {
     return respond(200, authBody(t));
   }
   if (path === '/api/v1/me') {
+    if (meBehavior === 'fail') throw new TypeError('Network request failed');
+    if (meBehavior === 'hang') {
+      return new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+    }
     return valid
       ? respond(200, { user: authBody('x').user, home: authBody('x').home })
       : respond(401, { error: { code: 'not_authenticated', message: 'Please sign in again.' } });
@@ -133,6 +140,7 @@ beforeEach(async () => {
   counter = 0;
   loginGate = null;
   logoutBehavior = 'ok';
+  meBehavior = 'ok';
   useServerStore.setState({ status: 'ready', servers: [], activeServerId: null });
   useAuthStore.setState({ status: 'signedOut', token: null, tokenServerId: null });
   globalThis.fetch = jest.fn(fakeFetch) as unknown as typeof fetch;
@@ -140,79 +148,93 @@ beforeEach(async () => {
 });
 
 describe('switching servers never moves a token', () => {
-  it("A to B: logout goes to A with A's token; nothing with a token reaches B", async () => {
+  it("A to B: nothing is revoked, A's token stays with A, nothing with a token reaches B", async () => {
     await loginFlow();
     const tokenA = useAuthStore.getState().token as string;
-    await useAuthStore.getState().switchToServer({ serverId: S.B.id, baseUrl: S.B.baseUrl });
+    await useAuthStore.getState().openServer({ serverId: S.B.id, baseUrl: S.B.baseUrl });
     expect(tokenCallsTo(S.B.baseUrl)).toEqual([]);
-    expect(tokenCallsTo(S.A.baseUrl).map((c) => [c.path, c.token])).toEqual([
-      ['/api/v1/auth/logout', tokenA],
-    ]);
-    expect(revoked.has(tokenA)).toBe(true);
+    expect(tokenCallsTo(S.A.baseUrl)).toEqual([]);
+    expect(revoked.has(tokenA)).toBe(false);
+    await expect(getToken(S.A.id)).resolves.toBe(tokenA);
     // B is now active and the user is signed out: a /me call goes to B without any token
+    expect(useAuthStore.getState()).toMatchObject({ status: 'signedOut', token: null });
     await expect(getMe()).rejects.toMatchObject({ status: 401 });
     expect(calls[calls.length - 1]).toMatchObject({ origin: S.B.baseUrl, token: null });
     assertNoLeaks();
   });
 
-  it("A to B and back to A: A's old token is gone, the user must sign in again", async () => {
+  it('A to B and back to A: A is still signed in, probed with its own token on A only', async () => {
     await loginFlow();
-    await useAuthStore.getState().switchToServer({ serverId: S.B.id, baseUrl: S.B.baseUrl });
-    await useAuthStore.getState().switchToServer({ serverId: S.A.id, baseUrl: S.A.baseUrl });
-    expect(useAuthStore.getState()).toMatchObject({ status: 'signedOut', token: null });
-    await expect(getSession()).resolves.toBeNull();
-    await expect(getMe()).rejects.toMatchObject({ status: 401 });
-    expect(calls[calls.length - 1]).toMatchObject({ origin: S.A.baseUrl, token: null });
+    const tokenA = useAuthStore.getState().token as string;
+    await useAuthStore.getState().openServer({ serverId: S.B.id, baseUrl: S.B.baseUrl });
+    await useAuthStore.getState().openServer({ serverId: S.A.id, baseUrl: S.A.baseUrl });
+    expect(useAuthStore.getState()).toMatchObject({
+      status: 'signedIn',
+      token: tokenA,
+      tokenServerId: S.A.id,
+    });
+    expect(tokenCallsTo(S.A.baseUrl).map((c) => [c.path, c.token])).toEqual([
+      ['/api/v1/me', tokenA],
+    ]);
+    expect(tokenCallsTo(S.B.baseUrl)).toEqual([]);
     assertNoLeaks();
   });
 
-  it.each(['fail', 'hang'] as const)(
-    'the old server is unreachable (logout %s): still switches, token deleted, nothing leaks',
-    async (behavior) => {
-      jest.useFakeTimers();
-      try {
-        await loginFlow();
-        logoutBehavior = behavior;
-        const p = useAuthStore
-          .getState()
-          .switchToServer({ serverId: S.B.id, baseUrl: S.B.baseUrl });
-        await jest.advanceTimersByTimeAsync(5_001); // the 5 s logout timeout
-        await expect(p).resolves.toBe('switched');
-      } finally {
-        jest.useRealTimers();
-      }
-      expect(useAuthStore.getState()).toMatchObject({ status: 'signedOut', token: null });
-      await expect(getSession()).resolves.toBeNull();
-      expect(tokenCallsTo(S.B.baseUrl)).toEqual([]);
-      assertNoLeaks();
-    },
-  );
+  it('logging out on one server leaves the other signed in', async () => {
+    await loginFlow();
+    const tokenA = useAuthStore.getState().token as string;
+    await useAuthStore.getState().openServer({ serverId: S.B.id, baseUrl: S.B.baseUrl });
+    await loginFlow();
+    const tokenB = useAuthStore.getState().token as string;
+    await useAuthStore.getState().signOut();
+    await expect(getToken(S.B.id)).resolves.toBeNull();
+    await expect(getToken(S.A.id)).resolves.toBe(tokenA);
+    await useAuthStore.getState().openServer({ serverId: S.A.id, baseUrl: S.A.baseUrl });
+    expect(useAuthStore.getState()).toMatchObject({ status: 'signedIn', token: tokenA });
+    expect(tokenB).not.toBe(tokenA);
+    assertNoLeaks();
+  });
 
-  it('the logout hang is bounded: it does not wait longer than about 5 s', async () => {
+  it('the new server is unreachable: it still opens (offline), nothing leaks to the old one', async () => {
+    await loginFlow();
+    await useAuthStore.getState().openServer({ serverId: S.B.id, baseUrl: S.B.baseUrl });
+    await loginFlow();
+    const tokenB = useAuthStore.getState().token as string;
+    meBehavior = 'fail';
+    await useAuthStore.getState().openServer({ serverId: S.A.id, baseUrl: S.A.baseUrl });
+    expect(useAuthStore.getState().status).toBe('signedIn');
+    await useAuthStore.getState().openServer({ serverId: S.B.id, baseUrl: S.B.baseUrl });
+    expect(useAuthStore.getState()).toMatchObject({ status: 'signedIn', token: tokenB });
+    assertNoLeaks();
+  });
+
+  it('the probe hang is bounded: Home opens after about 10 s', async () => {
     jest.useFakeTimers();
     try {
       await loginFlow();
-      logoutBehavior = 'hang';
+      await useAuthStore.getState().openServer({ serverId: S.B.id, baseUrl: S.B.baseUrl });
+      meBehavior = 'hang';
       let done = false;
       const p = useAuthStore
         .getState()
-        .switchToServer({ serverId: S.B.id, baseUrl: S.B.baseUrl })
+        .openServer({ serverId: S.A.id, baseUrl: S.A.baseUrl })
         .then((r) => {
           done = true;
           return r;
         });
-      await jest.advanceTimersByTimeAsync(4_900);
+      await jest.advanceTimersByTimeAsync(9_900);
       expect(done).toBe(false);
       await jest.advanceTimersByTimeAsync(200);
       expect(done).toBe(true);
-      await p;
+      await expect(p).resolves.toBe('signedIn');
     } finally {
       jest.useRealTimers();
     }
   });
 
-  it('save fails (E9): signed out, token gone from memory and keychain, A stays active, no leak', async () => {
+  it('save fails (E9): A stays active and signed in, nothing leaks to B', async () => {
     await loginFlow();
+    const tokenA = useAuthStore.getState().token as string;
     const original = jest.mocked(Keychain.setGenericPassword).getMockImplementation();
     jest.mocked(Keychain.setGenericPassword).mockImplementation(async (_u, _p, o) => {
       if ((o as { service: string }).service === 'smart-home.servers') throw new Error('keystore');
@@ -220,27 +242,27 @@ describe('switching servers never moves a token', () => {
     });
     try {
       await expect(
-        useAuthStore.getState().switchToServer({ serverId: S.B.id, baseUrl: S.B.baseUrl }),
+        useAuthStore.getState().openServer({ serverId: S.B.id, baseUrl: S.B.baseUrl }),
       ).rejects.toThrow();
     } finally {
       jest.mocked(Keychain.setGenericPassword).mockImplementation(original as never);
     }
-    expect(useAuthStore.getState()).toMatchObject({ status: 'signedOut', token: null });
+    expect(useAuthStore.getState()).toMatchObject({ status: 'signedIn', token: tokenA });
     expect(useServerStore.getState().activeServerId).toBe(S.A.id);
-    await expect(getSession()).resolves.toBeNull();
-    await expect(getMe()).rejects.toMatchObject({ status: 401 });
-    expect(calls[calls.length - 1]).toMatchObject({ origin: S.A.baseUrl, token: null });
+    await getMe();
+    expect(calls[calls.length - 1]).toMatchObject({ origin: S.A.baseUrl, token: tokenA });
     expect(tokenCallsTo(S.B.baseUrl)).toEqual([]);
     assertNoLeaks();
   });
 
-  it('a different server taking over the same address: old token is revoked then dropped', async () => {
+  it('a different server taking over the same address: the old token is dropped locally, never sent to it', async () => {
     await loginFlow();
-    const tokenA = useAuthStore.getState().token as string;
     // server C now answers at A's old address
-    await useAuthStore.getState().switchToServer({ serverId: S.C.id, baseUrl: S.A.baseUrl });
-    expect(revoked.has(tokenA)).toBe(true);
+    await useAuthStore.getState().openServer({ serverId: S.C.id, baseUrl: S.A.baseUrl });
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(useServerStore.getState().servers.map((s) => s.id)).toEqual([S.C.id]);
+    await expect(getToken(S.A.id)).resolves.toBeNull();
+    expect(tokenCallsTo(S.A.baseUrl)).toEqual([]);
     await expect(getMe()).rejects.toMatchObject({ status: 401 });
     expect(calls[calls.length - 1]).toMatchObject({ origin: S.A.baseUrl, token: null });
   });
@@ -250,7 +272,7 @@ describe('switching servers never moves a token', () => {
     const tokenA = useAuthStore.getState().token as string;
     const result = await useAuthStore
       .getState()
-      .switchToServer({ serverId: S.A.id, baseUrl: S.B.baseUrl });
+      .openServer({ serverId: S.A.id, baseUrl: S.B.baseUrl });
     expect(result).toBe('same');
     expect(useAuthStore.getState().token).toBe(tokenA);
     await getMe().catch(() => undefined);
@@ -267,12 +289,13 @@ describe('login races and restarts', () => {
     loginGate = new Promise<void>((r) => (release = r));
     const serverId = useServerStore.getState().activeServerId;
     const pending = login({ email: 'a@x.test', password: 'pw-pw-pw-1' });
-    await useAuthStore.getState().switchToServer({ serverId: S.B.id, baseUrl: S.B.baseUrl });
+    await useAuthStore.getState().openServer({ serverId: S.B.id, baseUrl: S.B.baseUrl });
     release();
     const auth = await pending;
     await useAuthStore.getState().signIn(auth, serverId);
     expect(useAuthStore.getState()).toMatchObject({ status: 'signedOut', token: null });
-    await expect(getSession()).resolves.toBeNull();
+    await expect(getToken(S.A.id)).resolves.toBeNull();
+    await expect(getToken(S.B.id)).resolves.toBeNull();
     await getMe().catch(() => undefined);
     expect(calls[calls.length - 1]).toMatchObject({ origin: S.B.baseUrl, token: null });
     assertNoLeaks();
@@ -283,8 +306,8 @@ describe('login races and restarts', () => {
     loginGate = new Promise<void>((r) => (release = r));
     const serverId = useServerStore.getState().activeServerId;
     const pending = login({ email: 'a@x.test', password: 'pw-pw-pw-1' });
-    await useAuthStore.getState().switchToServer({ serverId: S.B.id, baseUrl: S.B.baseUrl });
-    await useAuthStore.getState().switchToServer({ serverId: S.A.id, baseUrl: S.A.baseUrl });
+    await useAuthStore.getState().openServer({ serverId: S.B.id, baseUrl: S.B.baseUrl });
+    await useAuthStore.getState().openServer({ serverId: S.A.id, baseUrl: S.A.baseUrl });
     release();
     await useAuthStore.getState().signIn(await pending, serverId);
     // The id matches again, and the token really was issued by A, so this is safe.
@@ -293,18 +316,16 @@ describe('login races and restarts', () => {
     assertNoLeaks();
   });
 
-  it('restart: a keychain token for A while B is active is cleared and never sent', async () => {
+  it('restart: a keychain token for A while B is active is kept for A but never sent to B', async () => {
     await loginFlow();
-    // simulate the saved list now pointing at B only (for example a half-finished switch)
-    const servers = useServerStore.getState().servers;
+    const tokenA = useAuthStore.getState().token as string;
     await activateServer('B');
-    expect(servers.length).toBeGreaterThan(0);
     useServerStore.setState({ status: 'booting', servers: [], activeServerId: null });
     useAuthStore.setState({ status: 'booting', token: null, tokenServerId: null });
     await bootstrapApp();
     expect(useServerStore.getState().activeServerId).toBe(S.B.id);
     expect(useAuthStore.getState()).toMatchObject({ status: 'signedOut', token: null });
-    await expect(getSession()).resolves.toBeNull();
+    await expect(getToken(S.A.id)).resolves.toBe(tokenA);
     await getMe().catch(() => undefined);
     expect(tokenCallsTo(S.B.baseUrl)).toEqual([]);
   });
@@ -332,7 +353,8 @@ describe('login races and restarts', () => {
     await bootstrapApp();
     expect(useServerStore.getState().activeServerId).toBeNull();
     expect(useAuthStore.getState().status).toBe('signedOut');
-    await expect(getSession()).resolves.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 0)); // the start-up sweep
+    await expect(getToken(S.A.id)).resolves.toBeNull();
   });
 });
 
@@ -358,6 +380,7 @@ describe('a token is never sent anywhere else (randomised sequences)', () => {
       issued = {};
       revoked = new Set();
       logoutBehavior = 'ok';
+      meBehavior = 'ok';
       useServerStore.setState({ status: 'ready', servers: [], activeServerId: null });
       useAuthStore.setState({ status: 'signedOut', token: null, tokenServerId: null });
       await activateServer(pick(['A', 'B', 'C'] as const));
@@ -379,9 +402,7 @@ describe('a token is never sent anywhere else (randomised sequences)', () => {
           if (op === 'login' && useAuthStore.getState().status === 'signedOut') await loginFlow();
           else if (op === 'switch') {
             const k = pick(['A', 'B', 'C'] as const);
-            await useAuthStore
-              .getState()
-              .switchToServer({ serverId: S[k].id, baseUrl: S[k].baseUrl });
+            await useAuthStore.getState().openServer({ serverId: S[k].id, baseUrl: S[k].baseUrl });
           } else if (op === 'signOut') await useAuthStore.getState().signOut();
           else if (op === 'me') await getMe().catch(() => undefined);
           else if (op === 'logoutFails') logoutBehavior = 'fail';
@@ -392,9 +413,7 @@ describe('a token is never sent anywhere else (randomised sequences)', () => {
             const sid = useServerStore.getState().activeServerId;
             const pending = login({ email: 'a@x.test', password: 'pw-pw-pw-1' });
             const k = pick(['A', 'B', 'C'] as const);
-            await useAuthStore
-              .getState()
-              .switchToServer({ serverId: S[k].id, baseUrl: S[k].baseUrl });
+            await useAuthStore.getState().openServer({ serverId: S[k].id, baseUrl: S[k].baseUrl });
             loginGate = null;
             release();
             await useAuthStore.getState().signIn(await pending, sid);

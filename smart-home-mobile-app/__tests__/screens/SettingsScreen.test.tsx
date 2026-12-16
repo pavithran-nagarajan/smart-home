@@ -145,25 +145,10 @@ describe('SettingsScreen Your home rows', () => {
     }
   });
 
-  it('has the Developer section with the design preview row in development', async () => {
+  it('has no Developer section and no design preview row', async () => {
     await renderSettings();
-    expect(screen.getByText('Developer')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('settings-design-preview'));
-    expect(navigate).toHaveBeenLastCalledWith('DesignPreview');
-    expect(screen.getByText('Components in both themes')).toBeOnTheScreen();
-  });
-
-  it('hides the Developer section in a release build', async () => {
-    const globals = globalThis as { __DEV__?: boolean };
-    const previous = globals.__DEV__;
-    globals.__DEV__ = false;
-    try {
-      await renderSettings();
-      expect(screen.queryByTestId('settings-design-preview')).toBeNull();
-      expect(screen.queryByText('Developer')).toBeNull();
-    } finally {
-      globals.__DEV__ = previous;
-    }
+    expect(screen.queryByText('Developer')).toBeNull();
+    expect(screen.queryByTestId('settings-design-preview')).toBeNull();
   });
 });
 

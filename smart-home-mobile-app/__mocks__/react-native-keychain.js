@@ -21,6 +21,7 @@ module.exports = {
     delete stored[serviceOf(options)];
     return true;
   }),
+  getAllGenericPasswordServices: jest.fn(async () => Object.keys(stored)),
   __reset: () => {
     stored = {};
   },
