@@ -1,5 +1,6 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import * as LocalAuthentication from 'expo-local-authentication';
 import type { ComponentProps, ComponentType } from 'react';
 
 import { ME_QUERY_KEY } from '../../src/api/me';
@@ -8,9 +9,11 @@ import { queryClient } from '../../src/api/queryClient';
 import { REGISTRATION_QUERY_KEY, REGISTRATION_STATUS_QUERY_KEY } from '../../src/api/registration';
 import type { MemberOut, MeOut } from '../../src/api/types';
 import AccountScreen from '../../src/screens/AccountScreen';
+import { useAppLockStore } from '../../src/applock/appLockStore';
 import AutomationsScreen from '../../src/screens/AutomationsScreen';
 import DashboardScreen from '../../src/screens/DashboardScreen';
 import EditDetailsScreen from '../../src/screens/EditDetailsScreen';
+import LockScreen from '../../src/screens/LockScreen';
 import LoginScreen from '../../src/screens/LoginScreen';
 import MembersScreen from '../../src/screens/MembersScreen';
 import RegisterScreen from '../../src/screens/RegisterScreen';
@@ -97,9 +100,12 @@ function inStack(Screen: ComponentType<never>, scheme: Scheme) {
   );
 }
 
+// The members the fetch route answers with; a scenario can narrow it so a refetch keeps its view.
+let routedMembers: { members: (typeof asha)[]; owner_count: number } | null = null;
+
 function route(method: string, path: string): unknown {
   if (path === '/api/v1/members') {
-    return apiResponse(200, { members: [asha, ravi, sam], owner_count: 2 });
+    return apiResponse(200, routedMembers ?? { members: [asha, ravi, sam], owner_count: 2 });
   }
   if (path === '/api/v1/server/registration')
     return apiResponse(200, { open: true, locked: false });
@@ -109,6 +115,7 @@ function route(method: string, path: string): unknown {
 }
 
 beforeEach(() => {
+  routedMembers = null;
   for (const mock of Object.values(navigation)) mock.mockClear();
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
@@ -117,7 +124,13 @@ beforeEach(() => {
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   queryClient.clear();
   queryClient.setDefaultOptions({ queries: { retry: false, staleTime: 5 * 60 * 1000 } });
-  usePreferencesStore.setState({ status: 'ready', theme: 'dark', saveFailed: false });
+  usePreferencesStore.setState({
+    status: 'ready',
+    theme: 'dark',
+    appLockEnabled: false,
+    saveFailed: false,
+  });
+  (LocalAuthentication as unknown as { __reset: () => void }).__reset();
   useAuthStore.setState({ notice: null });
 });
 
@@ -203,7 +216,7 @@ const STATES: State[] = [
       queryClient.setQueryData(ME_QUERY_KEY, OWNER_ME);
     },
     ui: () => withNav(DashboardScreen as ComponentType<ComponentProps<typeof DashboardScreen>>),
-    ready: () => screen.findByTestId('card-members'),
+    ready: () => screen.findByTestId('security-cameras'),
   },
   {
     name: 'Home (member)',
@@ -212,7 +225,7 @@ const STATES: State[] = [
       queryClient.setQueryData(ME_QUERY_KEY, MEMBER_ME);
     },
     ui: () => withNav(DashboardScreen as ComponentType<ComponentProps<typeof DashboardScreen>>),
-    ready: () => screen.findByTestId('card-account'),
+    ready: () => screen.findByTestId('security-cameras'),
   },
   {
     name: 'Home (offline with banner)',
@@ -254,6 +267,47 @@ const STATES: State[] = [
     ready: () => screen.findByTestId('screen-settings'),
   },
   {
+    name: 'Settings (app lock available)',
+    setup: () => {
+      seedSignedIn();
+      queryClient.setQueryData(ME_QUERY_KEY, OWNER_ME);
+    },
+    ui: () => withNav(SettingsScreen as ComponentType<ComponentProps<typeof SettingsScreen>>),
+    ready: async () => {
+      const toggle = await screen.findByTestId('switch-app-lock');
+      await waitFor(() => expect(toggle.props.accessibilityState.disabled).toBe(false));
+    },
+  },
+  {
+    name: 'Settings (app lock unavailable)',
+    setup: () => {
+      seedSignedIn();
+      queryClient.setQueryData(ME_QUERY_KEY, OWNER_ME);
+      (LocalAuthentication as unknown as { __setLevel: (v: number) => void }).__setLevel(0);
+    },
+    ui: () => withNav(SettingsScreen as ComponentType<ComponentProps<typeof SettingsScreen>>),
+    ready: () => screen.findByTestId('app-lock-unavailable'),
+  },
+  {
+    name: 'Settings (app lock on)',
+    setup: () => {
+      seedSignedIn();
+      queryClient.setQueryData(ME_QUERY_KEY, OWNER_ME);
+      usePreferencesStore.setState({ appLockEnabled: true });
+    },
+    ui: () => withNav(SettingsScreen as ComponentType<ComponentProps<typeof SettingsScreen>>),
+    ready: () => screen.findByTestId('app-lock-note'),
+  },
+  {
+    name: 'Settings (member)',
+    setup: () => {
+      seedSignedIn();
+      queryClient.setQueryData(ME_QUERY_KEY, MEMBER_ME);
+    },
+    ui: () => withNav(SettingsScreen as ComponentType<ComponentProps<typeof SettingsScreen>>),
+    ready: () => screen.findByTestId('settings-account'),
+  },
+  {
     name: 'Members (list with actions)',
     setup: () => {
       seedSignedIn();
@@ -278,7 +332,8 @@ const STATES: State[] = [
     setup: () => {
       seedSignedIn();
       queryClient.setQueryData(ME_QUERY_KEY, OWNER_ME);
-      queryClient.setQueryData(MEMBERS_QUERY_KEY, { members: [asha], owner_count: 1 });
+      routedMembers = { members: [asha], owner_count: 1 };
+      queryClient.setQueryData(MEMBERS_QUERY_KEY, routedMembers);
     },
     ui: () => withNav(AccountScreen as ComponentType<ComponentProps<typeof AccountScreen>>),
     ready: () => screen.findByTestId('button-go-to-members'),
@@ -372,6 +427,25 @@ const STATES: State[] = [
     },
     ui: (s) => inStack(SwitchServerScreen as ComponentType<never>, s),
     ready: () => screen.findByTestId('button-remove-server-' + TEST_SERVER_ID),
+  },
+  {
+    name: 'Lock screen (locked)',
+    setup: () => useAppLockStore.setState({ phase: 'locked', error: null, prompting: false }),
+    ui: () => <LockScreen mode="locked" />,
+    ready: () => screen.findByTestId('screen-app-lock'),
+  },
+  {
+    name: 'Lock screen (with error)',
+    setup: () =>
+      useAppLockStore.setState({ phase: 'locked', error: "Couldn't unlock. Try again." }),
+    ui: () => <LockScreen mode="locked" />,
+    ready: () => screen.findByTestId('app-lock-error'),
+  },
+  {
+    name: 'Lock screen (cover)',
+    setup: () => useAppLockStore.setState({ phase: 'unlocked', error: null }),
+    ui: () => <LockScreen mode="cover" />,
+    ready: () => screen.findByTestId('app-lock-cover'),
   },
   {
     name: 'Splash',

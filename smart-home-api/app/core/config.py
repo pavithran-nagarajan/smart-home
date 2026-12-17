@@ -12,8 +12,6 @@ class Settings(BaseSettings):
     app_env: Literal["development", "production", "test"] = "development"
     database_url: str = "sqlite+aiosqlite:///./data/smart_home.db"
     registration_enabled: bool = True
-    session_idle_days: int = 30
-    session_max_days: int = 180
     session_touch_interval_minutes: int = 60
     auth_rate_limit_per_minute: int = 20
     login_fails_per_email: int = 5

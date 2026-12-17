@@ -1,5 +1,4 @@
-// New user-facing strings of the UI rework (design 003, 7.11). The design 001 and 002 message
-// modules (members/messages.ts, server/messages.ts) are unchanged.
+// User-facing strings of the UI rework (design 003, 7.11): Home, tabs, Settings and the theme.
 
 // Home
 export const GREETING_MORNING = 'Good morning';
@@ -57,8 +56,8 @@ export const THEME_DARK = 'Dark';
 export const THEME_LIGHT = 'Light';
 export const THEME_SYSTEM = 'Use device setting';
 export const THEME_SYSTEM_NOTE = "Use device setting follows your phone's dark mode.";
-export const THEME_SAVE_FAILED =
-  "Couldn't save your choice on this phone. It applies until you close the app.";
+export const SETTING_SAVE_FAILED =
+  "Couldn't save this setting on this phone. It applies until you close the app.";
 export const SETTINGS_ACCOUNT_SUBTITLE = 'Your details and account';
 export const SETTINGS_MEMBERS_SUBTITLE = 'Manage people and registration';
 export const SWITCH_SERVER_TITLE = 'Switch server';

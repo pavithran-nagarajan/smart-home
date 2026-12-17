@@ -202,7 +202,9 @@ def test_upgrade_twice_is_noop_and_stamp_is_head(db_path: Path) -> None:
     sid = _q(db_path, "SELECT server_id FROM server_settings")
     command.upgrade(cfg, "head")
     assert _q(db_path, "SELECT server_id FROM server_settings") == sid
-    assert _q(db_path, "SELECT version_num FROM alembic_version") == [("0003_multiple_owners",)]
+    assert _q(db_path, "SELECT version_num FROM alembic_version") == [
+        ("0004_sessions_never_expire",)
+    ]
 
 
 def test_index_exists_at_revision_0002_only(db_path: Path) -> None:

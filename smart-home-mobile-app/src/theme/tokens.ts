@@ -42,7 +42,6 @@ export const size = {
   dial: 240,
   dialTickWidth: 4,
   dialTickLength: 14,
-  navCardMin: 132,
   deviceCardMin: 148,
   listRowMin: 72,
   row: 56,

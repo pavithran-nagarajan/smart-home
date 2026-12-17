@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
@@ -145,7 +145,7 @@ async def test_register_creates_everything(db: AsyncSession) -> None:
     assert result.token not in session.token_hash
     assert session.user_agent == "UA/1"
     assert session.created_at == NOW
-    assert session.expires_at == NOW + timedelta(days=30)
+    assert session.expires_at is None
     out = result.to_out()
     assert out.access_token == result.token
     assert out.token_type == "bearer"

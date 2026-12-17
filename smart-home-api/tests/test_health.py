@@ -4,8 +4,8 @@ import pytest
 from app.core.config import Settings
 
 _ENV_VARS = [
-    "APP_ENV", "DATABASE_URL", "REGISTRATION_ENABLED", "SESSION_IDLE_DAYS", "SESSION_MAX_DAYS",
-    "SESSION_TOUCH_INTERVAL_MINUTES", "AUTH_RATE_LIMIT_PER_MINUTE", "LOGIN_FAILS_PER_EMAIL",
+    "APP_ENV", "DATABASE_URL", "REGISTRATION_ENABLED", "SESSION_TOUCH_INTERVAL_MINUTES",
+    "AUTH_RATE_LIMIT_PER_MINUTE", "LOGIN_FAILS_PER_EMAIL",
     "MEMBER_ACTIONS_PER_MINUTE", "TRUST_PROXY_HEADERS", "LOG_LEVEL",
 ]  # fmt: skip
 
@@ -23,8 +23,8 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     assert s.app_env == "development"
     assert s.database_url == "sqlite+aiosqlite:///./data/smart_home.db"
     assert s.registration_enabled is True
-    assert s.session_idle_days == 30
-    assert s.session_max_days == 180
+    assert not hasattr(s, "session_idle_days")
+    assert not hasattr(s, "session_max_days")
     assert s.session_touch_interval_minutes == 60
     assert s.auth_rate_limit_per_minute == 20
     assert s.login_fails_per_email == 5
@@ -39,3 +39,19 @@ def test_settings_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
     s = Settings(_env_file=None)  # type: ignore[call-arg]
     assert s.registration_enabled is False
     assert s.app_env == "test"
+
+
+def test_old_session_variables_are_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SESSION_IDLE_DAYS", "30")
+    monkeypatch.setenv("SESSION_MAX_DAYS", "180")
+    s = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert not hasattr(s, "session_idle_days")
+
+
+def test_env_example_lists_only_current_settings() -> None:
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parent.parent / ".env.example").read_text(encoding="utf-8")
+    assert "SESSION_IDLE_DAYS" not in text
+    assert "SESSION_MAX_DAYS" not in text
+    assert "SESSION_TOUCH_INTERVAL_MINUTES" in text

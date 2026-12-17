@@ -31,7 +31,7 @@ ICON_NAMES = [
     "verified_user", "cloud_off", "visibility", "visibility_off", "expand_more", "check",
     "dark_mode", "light_mode", "contrast", "radio_button_checked", "radio_button_unchecked",
     "swap_horiz", "dns", "palette", "lightbulb", "ac_unit", "local_fire_department",
-    "thermostat", "add", "remove", "movie", "bedtime", "wb_sunny",
+    "thermostat", "add", "remove", "movie", "bedtime", "wb_sunny", "fingerprint",
 ]  # fmt: skip
 
 APP_ROOT = Path(__file__).resolve().parent.parent

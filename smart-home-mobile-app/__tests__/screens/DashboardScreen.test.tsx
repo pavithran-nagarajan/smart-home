@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { Alert, Dimensions, type AlertButton } from 'react-native';
+import { Alert, type AlertButton } from 'react-native';
 
 import { ME_QUERY_KEY } from '../../src/api/me';
 import { queryClient } from '../../src/api/queryClient';
@@ -31,7 +31,7 @@ const ME: MeOut = {
 const AUTH: AuthOut = {
   access_token: 'tok-1',
   token_type: 'bearer',
-  expires_at: '2027-01-01T00:00:00Z',
+  expires_at: null,
   user: ME.user,
   home: ME.home,
 };
@@ -264,59 +264,17 @@ describe('DashboardScreen', () => {
 
 const MEMBER_ME: MeOut = { ...ME, home: { ...ME.home, role: 'member' } };
 
-describe('DashboardScreen "Your home" cards', () => {
-  it('shows Members and Account cards to an owner', async () => {
-    queryClient.setQueryData(ME_QUERY_KEY, ME);
+describe('DashboardScreen without a "Your home" section (design 003, section 15)', () => {
+  it.each([
+    ['an owner', ME],
+    ['a member', MEMBER_ME],
+  ])('shows no "Your home" header and no Members or Account card to %s', async (_who, me) => {
+    queryClient.setQueryData(ME_QUERY_KEY, me);
     await renderWithProviders(<Harness />);
-    expect(screen.getByText('Your home')).toBeOnTheScreen();
-    const members = screen.getByTestId('card-members');
-    expect(members).toBeOnTheScreen();
-    expect(members.props.accessibilityLabel).toBe('Members');
-    expect(members.props.accessibilityHint).toBe('Opens the list of people in this home');
-    expect(screen.getByText('Manage people and registration')).toBeOnTheScreen();
-    expect(screen.getByTestId('card-account').props.accessibilityLabel).toBe('Account');
-    expect(screen.getByText('Your details and account')).toBeOnTheScreen();
-  });
-
-  it('shows only the Account card to a member', async () => {
-    queryClient.setQueryData(ME_QUERY_KEY, MEMBER_ME);
-    await renderWithProviders(<Harness />);
-    expect(screen.queryByTestId('card-members')).toBeNull();
-    expect(screen.getByTestId('card-account')).toBeOnTheScreen();
-  });
-
-  it('shows neither card while /me is loading', async () => {
-    fetchMock.mockReturnValue(new Promise(() => undefined));
-    await renderWithProviders(<Harness />);
+    expect(screen.queryByText('Your home')).toBeNull();
     expect(screen.queryByTestId('card-members')).toBeNull();
     expect(screen.queryByTestId('card-account')).toBeNull();
-    expect(screen.queryByText('Your home')).toBeNull();
-  });
-
-  it('shows only the Account card when /me failed and there is no data', async () => {
-    fetchMock.mockRejectedValue(new TypeError('Network request failed'));
-    await renderWithProviders(<Harness />);
-    expect(await screen.findByTestId('card-account')).toBeOnTheScreen();
-    expect(screen.queryByTestId('card-members')).toBeNull();
-  });
-
-  it('opens Members and Account', async () => {
-    queryClient.setQueryData(ME_QUERY_KEY, ME);
-    await renderWithProviders(<Harness />);
-    await fireEvent.press(screen.getByTestId('card-members'));
-    expect(navigate).toHaveBeenCalledWith('Members');
-    await fireEvent.press(screen.getByTestId('card-account'));
-    expect(navigate).toHaveBeenCalledWith('Account');
-  });
-
-  it('a role change in /me shows or hides the Members card', async () => {
-    queryClient.setQueryData(ME_QUERY_KEY, MEMBER_ME);
-    await renderWithProviders(<Harness />);
-    expect(screen.queryByTestId('card-members')).toBeNull();
-    await act(async () => queryClient.setQueryData(ME_QUERY_KEY, ME));
-    expect(await screen.findByTestId('card-members')).toBeOnTheScreen();
-    await act(async () => queryClient.setQueryData(ME_QUERY_KEY, MEMBER_ME));
-    await waitFor(() => expect(screen.queryByTestId('card-members')).toBeNull());
+    expect(screen.getByTestId('security-cameras')).toBeOnTheScreen();
   });
 });
 
@@ -330,7 +288,7 @@ describe('DashboardScreen refresh', () => {
       screen.getByTestId('dashboard-scroll').props.refreshControl.props.onRefresh();
     });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.queryByTestId('card-members')).toBeNull());
+    await waitFor(() => expect(queryClient.getQueryData(ME_QUERY_KEY)).toEqual(MEMBER_ME));
   });
 
   it('refetches /me when the screen regains focus, but not on the first focus', async () => {
@@ -442,34 +400,6 @@ describe('DashboardScreen Home layout (design 003, 7.2)', () => {
       screen.getByLabelText('Recent alerts, Activity from your devices, coming soon'),
     ).toBeOnTheScreen();
     expect(screen.getAllByRole('button').map((b) => b.props.testID)).not.toContain(undefined);
-  });
-
-  const withFontScale = (fontScale: number) =>
-    Dimensions.set({ window: { ...Dimensions.get('window'), fontScale } });
-  afterEach(() => act(async () => withFontScale(2))); // the Jest default
-
-  it('the nav cards share a row for an owner at normal font size', async () => {
-    withFontScale(1.3);
-    queryClient.setQueryData(ME_QUERY_KEY, ME);
-    await renderWithProviders(<Harness />);
-    const row = screen.getByTestId('card-members').parent;
-    expect(row).toHaveStyle({ flexDirection: 'row' });
-    expect(screen.getByTestId('card-account').parent).toBe(row);
-  });
-
-  it('the nav cards stack above a font scale of 1.3', async () => {
-    withFontScale(1.31);
-    queryClient.setQueryData(ME_QUERY_KEY, ME);
-    await renderWithProviders(<Harness />);
-    expect(screen.getByTestId('card-members').parent).toHaveStyle({ flexDirection: 'column' });
-  });
-
-  it('a member has a single, full-width Account card', async () => {
-    withFontScale(1);
-    queryClient.setQueryData(ME_QUERY_KEY, MEMBER_ME);
-    await renderWithProviders(<Harness />);
-    expect(screen.getByTestId('card-account')).toHaveStyle({ flex: 1 });
-    expect(screen.queryByTestId('card-members')).toBeNull();
   });
 });
 

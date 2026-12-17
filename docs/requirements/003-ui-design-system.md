@@ -76,6 +76,10 @@ Existing app components are restyled to the system; new ones are added:
 - The server address on the Home server card stays on one line (shortened with "..." if it does not fit).
 - Remove the "Developer > Design preview" option from Settings, and the design preview screen itself.
 
+## 6b. Home clean-up (added 2026-12-17)
+- Remove the "Your home" section (Members and Account cards) from the Home screen. Members and Account stay
+  in Settings, which already links to both.
+
 ## 7. Out of scope
 - Real devices, rooms, scenes, automations, thermostat or brightness control (components only, no data).
 - Changing any API, server behaviour or user-facing rules from 001 and 002.

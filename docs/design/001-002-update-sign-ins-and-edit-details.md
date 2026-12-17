@@ -366,6 +366,9 @@ first screen). Still no network call before the first screen. The existing "serv
   server that issued it; the explicit-session option exists only for the probe and the revoke of a non-active server,
   and both run only right after that address answered `server-info` with the token's `server_id` (ADR 0012). A saved
   address now owned by another server (E10) never receives the old token.
+- (2026-12-17: sessions no longer expire, ADR 0014 and [design 004](004-fingerprint-unlock-and-lasting-sign-in.md); the
+  "30 idle days" and "until idle expiry" statements in this file are superseded, and the session-ended notice no longer
+  says "expired".)
 - **No revoke on switch any more**, so more sessions stay live: each one still expires after 30 idle days (ADR 0001),
   Logout and Remove revoke on the server, and a deleted account's sessions die with it. A lost phone holds a sign-in for
   every saved home; "sign out all devices" and biometric unlock are under Later and should come before cameras.

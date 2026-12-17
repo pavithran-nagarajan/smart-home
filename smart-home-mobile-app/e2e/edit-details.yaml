@@ -25,8 +25,7 @@ env:
     env:
       EMAIL: ${output.m1Email}
       PASSWORD: ${PASSWORD}
-- tapOn:
-    id: 'card-account'
+- runFlow: subflows/open-account.yaml
 - assertVisible: 'Your details'
 # Name.
 - tapOn:
@@ -48,9 +47,10 @@ env:
     timeout: 20000
 # The greeting on Home follows at once.
 - pressKey: Back
-- assertVisible: 'Good (morning|afternoon|evening), E2E'
 - tapOn:
-    id: 'card-account'
+    id: 'tab-home'
+- assertVisible: 'Good (morning|afternoon|evening), E2E'
+- runFlow: subflows/open-account.yaml
 # India with 9 digits shows the length error.
 - tapOn:
     id: 'button-edit-details'
@@ -170,6 +170,8 @@ env:
     timeout: 20000
 # Sign in again with the new email.
 - pressKey: Back
+- tapOn:
+    id: 'tab-home'
 - runFlow: subflows/logout.yaml
 - runFlow:
     file: subflows/sign-in.yaml

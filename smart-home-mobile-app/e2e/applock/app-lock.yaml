@@ -1,0 +1,117 @@
+# E2E: the fingerprint app lock. NOT part of the main suite (it is in a subfolder, outside
+# config.yaml's glob). Run it on its own, on an emulator (API 30+) prepared once with a screen lock
+# and an enrolled fingerprint:
+#   adb -s emulator-5554 shell locksettings set-pin 1111
+#   Settings > Security > Fingerprint, then touch the sensor until enrolled:
+#   adb -s emulator-5554 emu finger touch 1
+#   maestro test e2e/applock/app-lock.yaml --device emulator-5554
+# Port 8000 test API. The fingerprint itself cannot be driven by Maestro, so every unlock uses the
+# PIN fallback on Android's prompt. The flow always ends with the lock OFF, so later runs of the
+# main suite are unaffected.
+appId: com.smarthome.app
+env:
+  ADDRESS: 'localhost:8000'
+  NAME: E2E Locker
+  PASSWORD: E2e-password-123
+---
+- evalScript: ${output.email = 'e2e.' + Date.now() + '@example.com'}
+- runFlow: ../subflows/launch-clean.yaml
+- runFlow:
+    file: ../subflows/use-server.yaml
+    env:
+      ADDRESS: ${ADDRESS}
+
+# 1. Registering offers the fingerprint; Yes asks for it once to confirm.
+- tapOn: 'Create an account'
+- assertVisible: 'Create your account'
+- runFlow:
+    file: ../subflows/fill-register.yaml
+    env:
+      NAME: ${NAME}
+      EMAIL: ${output.email}
+      PASSWORD: ${PASSWORD}
+- scrollUntilVisible:
+    element:
+      id: 'button-create-account'
+- tapOn:
+    id: 'button-create-account'
+- extendedWaitUntil:
+    visible: 'Unlock Smart Home with your fingerprint\?'
+    timeout: 20000
+- tapOn: '(?i)yes'
+- runFlow: ../subflows/applock-enter-pin.yaml
+- extendedWaitUntil:
+    visible: 'Good (morning|afternoon|evening), E2E'
+    timeout: 20000
+- tapOn:
+    id: 'tab-settings'
+- assertVisible:
+    id: 'switch-app-lock'
+    checked: true
+- tapOn:
+    id: 'tab-home'
+
+# 2. A cold start shows only the lock screen, nothing from the home; the PIN opens the app.
+- stopApp
+- openLink:
+    link: exp+smart-home-mobile-app://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081
+- extendedWaitUntil:
+    visible:
+      id: 'screen-app-lock'
+    timeout: 120000
+- assertNotVisible: 'Good (morning|afternoon|evening).*'
+- assertNotVisible: 'Connected . http://localhost:8000'
+- runFlow: ../subflows/applock-enter-pin.yaml
+- extendedWaitUntil:
+    visible: 'Good (morning|afternoon|evening), E2E'
+    timeout: 30000
+
+# 3. A quick trip to the home screen and back does not ask again.
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- assertVisible: 'Good (morning|afternoon|evening), E2E'
+- assertNotVisible:
+    id: 'screen-app-lock'
+
+# 4. More than a minute away asks again; Back on the prompt keeps the app locked with Unlock.
+- pressKey: Home
+- extendedWaitUntil:
+    visible: 'a text that is never on screen'
+    timeout: 65000
+    optional: true
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: 'screen-app-lock'
+    timeout: 20000
+- assertNotVisible: 'Good (morning|afternoon|evening).*'
+- pressKey: Back
+- extendedWaitUntil:
+    visible:
+      id: 'button-unlock'
+    timeout: 20000
+- tapOn:
+    id: 'button-unlock'
+- runFlow: ../subflows/applock-enter-pin.yaml
+- extendedWaitUntil:
+    visible: 'Good (morning|afternoon|evening), E2E'
+    timeout: 30000
+
+# 5. Turning the switch off stops the prompts (and the flow leaves the lock off).
+- tapOn:
+    id: 'tab-settings'
+- tapOn:
+    id: 'switch-app-lock'
+- assertVisible:
+    id: 'switch-app-lock'
+    checked: false
+- stopApp
+- openLink:
+    link: exp+smart-home-mobile-app://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081
+- extendedWaitUntil:
+    visible: 'Good (morning|afternoon|evening).*'
+    timeout: 120000
+- assertNotVisible:
+    id: 'screen-app-lock'

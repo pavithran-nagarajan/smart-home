@@ -7,6 +7,8 @@ import { AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ME_QUERY_KEY } from './api/me';
+import AppLockGate from './applock/AppLockGate';
+import { useAppLockStore } from './applock/appLockStore';
 import { queryClient } from './api/queryClient';
 import RootNavigator from './navigation/RootNavigator';
 import SplashScreen from './screens/SplashScreen';
@@ -26,20 +28,25 @@ function AppContent() {
   const theme = useTheme();
   const [fontsLoaded, fontError] = useFonts(FONT_MAP);
   const preferencesStatus = usePreferencesStore((state) => state.status);
+  const lockPhase = useAppLockStore((state) => state.phase);
 
   useEffect(() => {
     // The app goes on with the system font rather than hanging on the splash.
     if (__DEV__ && fontError) console.warn('[theme] fonts failed to load', fontError);
   }, [fontError]);
 
-  const ready = (fontsLoaded || fontError != null) && preferencesStatus === 'ready';
+  // The lock phase is set right after the preferences are read; wait for it so nothing shows early.
+  const ready =
+    (fontsLoaded || fontError != null) && preferencesStatus === 'ready' && lockPhase !== 'starting';
 
   return (
     <>
       {ready ? (
-        <NavigationContainer theme={toNavigationTheme(theme)}>
-          <RootNavigator />
-        </NavigationContainer>
+        <AppLockGate>
+          <NavigationContainer theme={toNavigationTheme(theme)}>
+            <RootNavigator />
+          </NavigationContainer>
+        </AppLockGate>
       ) : (
         <SplashScreen />
       )}

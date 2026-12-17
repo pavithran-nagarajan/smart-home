@@ -57,7 +57,7 @@ async def login(
 ) -> AuthOut:
     limiter.check_login(body.email, settings)
     try:
-        result = await auth_service.login(db, body, settings, now, user_agent)
+        result = await auth_service.login(db, body, now, user_agent)
     except AppError as exc:
         if exc.code == "invalid_credentials":
             limiter.record_login_failure(body.email)

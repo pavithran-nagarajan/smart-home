@@ -5,13 +5,14 @@ import { Text } from 'react-native';
 import { queryClient } from '../../src/api/queryClient';
 import type { AuthOut } from '../../src/api/types';
 import RegisterScreen from '../../src/screens/RegisterScreen';
+import { useAppLockStore } from '../../src/applock/appLockStore';
 import { useAuthStore } from '../../src/store/authStore';
 import { apiResponse, installFetch, renderWithProviders, seedActiveServer } from '../testUtils';
 
 const AUTH: AuthOut = {
   access_token: 'tok-new',
   token_type: 'bearer',
-  expires_at: '2027-01-01T00:00:00Z',
+  expires_at: null,
   user: { id: 'u1', name: 'Asha Rao', email: 'asha@example.com', phone: null, created_at: 'x' },
   home: { server_id: '5b0c8f7e-0c1e-4c39-9a51-0f3f2b7d4a10', name: "Asha's Home", role: 'owner' },
 };
@@ -69,6 +70,7 @@ beforeEach(() => {
   queryClient.clear();
   useAuthStore.setState({ status: 'signedOut', token: null, tokenServerId: null });
   seedActiveServer();
+  useAppLockStore.setState({ pendingOffer: false });
 });
 
 describe('RegisterScreen', () => {
@@ -171,6 +173,21 @@ describe('RegisterScreen', () => {
       email: 'asha@example.com',
       password: 'correct horse',
     });
+  });
+
+  it('requests the fingerprint offer after registering, but not after a failure', async () => {
+    fetchMock.mockResolvedValueOnce(
+      apiResponse(409, errorBody('email_taken', 'An account with this email already exists.')),
+    );
+    await renderRegister();
+    await fill();
+    await submit();
+    await screen.findByText('An account with this email already exists.');
+    expect(useAppLockStore.getState().pendingOffer).toBe(false);
+
+    fetchMock.mockResolvedValue(apiResponse(201, AUTH));
+    await submit();
+    await waitFor(() => expect(useAppLockStore.getState().pendingOffer).toBe(true));
   });
 
   it('sends a valid Indian number as +91 and the digits', async () => {

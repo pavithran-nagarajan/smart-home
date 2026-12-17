@@ -28,7 +28,7 @@ const mocked = jest.mocked(Keychain);
 const AUTH: AuthOut = {
   access_token: 'tok-A',
   token_type: 'bearer',
-  expires_at: '2027-01-01T00:00:00Z',
+  expires_at: null,
   user: { id: 'u1', name: 'Asha', email: 'a@x.test', phone: null, created_at: TS },
   home: { server_id: ID_A, name: "Asha's Home", role: 'owner' },
 };

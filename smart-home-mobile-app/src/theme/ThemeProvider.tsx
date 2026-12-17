@@ -7,7 +7,7 @@ import { DARK_THEME, LIGHT_THEME, type Scheme, type Theme, type ThemePreference 
 const ThemeContext = createContext<Theme>(DARK_THEME);
 
 interface ThemeProviderProps {
-  /** Forces a theme (tests, the design preview). Only the root provider omits it. */
+  /** Forces a theme (tests). Only the root provider omits it. */
   scheme?: Scheme;
   children: ReactNode;
 }

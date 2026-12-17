@@ -45,6 +45,12 @@ export interface AuthState {
    */
   signOut: (notice?: AuthNotice) => Promise<void>;
   /**
+   * Sign out of EVERY saved server on this phone (the fingerprints or screen lock were removed,
+   * design 004). Every token is deleted before this resolves; revoking on the servers is best
+   * effort and not awaited. The server list is kept. Never throws.
+   */
+  signOutEverywhere: (notice: AuthNotice) => Promise<void>;
+  /**
    * Make `target` the active server and show its Home (stored sign-in still works) or its Login
    * (none, or it has ended). The old server's session is kept, not revoked. Returns 'same' when
    * `target` is already active. Throws E11 (cap) before anything changes, or E9 (keychain
@@ -60,6 +66,25 @@ export interface AuthState {
 }
 
 let opening = false;
+/**
+ * Bumped by signOutEverywhere. signIn and openServer capture it at the start and drop their result
+ * (and the token they were about to use) when it changed, so a sign-out cannot be undone by a
+ * request that was already running.
+ */
+let signOutGeneration = 0;
+
+/**
+ * Best effort and never throws: revoke `token` only if the address still answers as server `id`
+ * (a token is never sent to an address that now belongs to another server).
+ */
+async function revokeIfSameServer(baseUrl: string, id: string, token: string): Promise<void> {
+  try {
+    const checked = await checkServer(baseUrl, 5_000);
+    if (checked.serverId === id.toLowerCase()) await revokeSession(baseUrl, id, token);
+  } catch {
+    // The token is already deleted on this phone.
+  }
+}
 
 export const useAuthStore = create<AuthState>()((set, get) => ({
   status: 'booting',
@@ -80,14 +105,15 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     if (serverId === null || useServerStore.getState().activeServerId !== serverId) {
       return; // The user changed server while the request was running: drop the token.
     }
+    const generation = signOutGeneration;
     try {
       await setToken(serverId, auth.access_token);
     } catch (error) {
       // Keep the session in memory; the user will have to sign in again after a restart.
       if (__DEV__) console.warn('[authStore] could not persist token', error);
     }
-    if (useServerStore.getState().activeServerId !== serverId) {
-      // The server changed while the token was being written: do not keep a token for it.
+    if (useServerStore.getState().activeServerId !== serverId || signOutGeneration !== generation) {
+      // The server changed (or everything was signed out) while the token was being written.
       await clearToken(serverId);
       return;
     }
@@ -104,6 +130,26 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     if (serverId) await clearToken(serverId);
   },
 
+  signOutEverywhere: async (notice) => {
+    signOutGeneration += 1;
+    const { servers } = useServerStore.getState();
+    const { token: heldToken, tokenServerId } = get();
+    // Read first: the active server's token is in memory, the others are in the keychain.
+    const held = await Promise.all(
+      servers.map(async (server) => ({
+        server,
+        token: tokenServerId === server.id.toLowerCase() ? heldToken : await getToken(server.id),
+      })),
+    );
+    set({ status: 'signedOut', token: null, tokenServerId: null, notice });
+    await queryClient.cancelQueries();
+    queryClient.clear();
+    await Promise.all(servers.map((server) => clearToken(server.id)));
+    for (const { server, token } of held) {
+      if (token !== null) void revokeIfSameServer(server.baseUrl, server.id, token);
+    }
+  },
+
   openServer: async (target) => {
     const servers = useServerStore.getState();
     if (target.serverId === servers.activeServerId) {
@@ -112,6 +158,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     }
     if (opening) throw new Error('A server switch is already running.');
     opening = true;
+    const generation = signOutGeneration;
     try {
       // Fail early, while nothing has changed, for what can be checked up front (E11).
       servers.assertCanActivate(target);
@@ -131,10 +178,23 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         }
         // unknown: keep the token; Home opens offline.
       }
+      if (signOutGeneration !== generation) {
+        // Everything was signed out while the probe ran: do not sign in on the new server.
+        if (token !== null) await clearToken(target.serverId);
+        token = null;
+        me = null;
+        notice = get().notice;
+      }
       await queryClient.cancelQueries();
       const { droppedIds } = await useServerStore.getState().saveAndActivate(target);
       droppedIds.forEach((id) => void clearToken(id));
       queryClient.clear();
+      if (signOutGeneration !== generation && token !== null) {
+        await clearToken(target.serverId);
+        token = null;
+        me = null;
+        notice = get().notice;
+      }
       if (token !== null) {
         set({ status: 'signedIn', token, tokenServerId: target.serverId, notice: null });
         if (me) {
@@ -161,17 +221,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         ? heldToken
         : null
       : await getToken(serverId);
-    if (token !== null) {
-      try {
-        // Never send a token to an address that now answers as another server (active or not).
-        const checked = await checkServer(entry.baseUrl, 5_000);
-        if (checked.serverId === serverId.toLowerCase()) {
-          await revokeSession(entry.baseUrl, serverId, token);
-        }
-      } catch {
-        // Best effort: the token is deleted locally either way.
-      }
-    }
+    if (token !== null) await revokeIfSameServer(entry.baseUrl, serverId, token);
     await clearToken(serverId);
     if (isActive) await queryClient.cancelQueries();
     try {

@@ -16,3 +16,4 @@ appId: com.smarthome.app
 - extendedWaitUntil:
     visible: "Good (morning|afternoon|evening), ${NAME.split(' ')[0]}"
     timeout: 20000
+- runFlow: dismiss-app-lock-offer.yaml

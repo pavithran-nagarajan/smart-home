@@ -1,4 +1,5 @@
-# From the Login screen: sign in with EMAIL and PASSWORD and wait for the Dashboard.
+# From the Login screen: sign in with EMAIL and PASSWORD and wait for the Dashboard, then
+# dismiss the fingerprint offer if it shows.
 # Needs env EMAIL and PASSWORD.
 appId: com.smarthome.app
 ---
@@ -14,3 +15,4 @@ appId: com.smarthome.app
 - extendedWaitUntil:
     visible: 'Good (morning|afternoon|evening).*'
     timeout: 30000
+- runFlow: dismiss-app-lock-offer.yaml

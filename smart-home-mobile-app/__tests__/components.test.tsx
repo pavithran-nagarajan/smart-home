@@ -5,10 +5,8 @@ import CountryCodeSelect from '../src/components/CountryCodeSelect';
 import BottomSheet from '../src/components/BottomSheet';
 import ErrorBanner from '../src/components/ErrorBanner';
 import ListRow from '../src/components/ListRow';
-import NavCard from '../src/components/NavCard';
 import PrimaryButton from '../src/components/PrimaryButton';
 import SecondaryButton from '../src/components/SecondaryButton';
-import { ICON_GLYPHS } from '../src/theme/iconGlyphs';
 import { DARK_THEME, LIGHT_THEME } from '../src/theme/theme';
 import { ThemeProvider } from '../src/theme/ThemeProvider';
 import RoleBadge from '../src/components/RoleBadge';
@@ -172,7 +170,7 @@ describe('ErrorBanner', () => {
   });
 });
 
-describe('ListRow (replaces ComingSoonCard)', () => {
+describe('ListRow', () => {
   it('shows the title and a Soon pill with an accessibility label', async () => {
     await render(
       <ListRow
@@ -280,42 +278,6 @@ describe('RoleBadge', () => {
     expect(screen.getByText('Owner').parent).toHaveStyle({
       backgroundColor: DARK_THEME.colors.primaryContainer,
     });
-  });
-});
-
-describe('NavCard', () => {
-  it('is a button with a label and hint, and shows the caption', async () => {
-    const onPress = jest.fn();
-    await render(
-      <NavCard
-        title="Members"
-        caption="Manage people and registration"
-        icon="group"
-        accessibilityHint="Opens the list of people in this home"
-        onPress={onPress}
-        testID="card-members"
-      />,
-    );
-    const card = screen.getByRole('button', { name: 'Members' });
-    expect(card.props.testID).toBe('card-members');
-    expect(card.props.accessibilityHint).toBe('Opens the list of people in this home');
-    expect(screen.getByText('Manage people and registration')).toBeOnTheScreen();
-    await fireEvent.press(card);
-    expect(onPress).toHaveBeenCalledTimes(1);
-  });
-
-  it('is at least 132 dp tall and shares the row (flex 1)', async () => {
-    await render(<NavCard title="Account" caption="x" icon="person" onPress={() => undefined} />);
-    expect(screen.getByRole('button', { name: 'Account' })).toHaveStyle({
-      minHeight: 132,
-      flex: 1,
-    });
-  });
-
-  it('renders its icon and a chevron', async () => {
-    await render(<NavCard title="Account" caption="x" icon="person" onPress={() => undefined} />);
-    expect(screen.getByText(String.fromCodePoint(ICON_GLYPHS.person))).toBeOnTheScreen();
-    expect(screen.getByText(String.fromCodePoint(ICON_GLYPHS.chevron_right))).toBeOnTheScreen();
   });
 });
 

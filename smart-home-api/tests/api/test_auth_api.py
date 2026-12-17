@@ -24,7 +24,7 @@ async def test_register_201(api: httpx.AsyncClient, db_engine: AsyncEngine) -> N
     assert "password" not in str(body)
     assert body["home"]["name"] == "Priya's Home"
     assert body["home"]["role"] == "owner"
-    assert body["expires_at"].endswith("Z") or "+00:00" in body["expires_at"]
+    assert body["expires_at"] is None  # sign-ins never expire (ADR 0014)
     async with async_sessionmaker(db_engine)() as s:
         stored = (await s.execute(select(Session.token_hash))).scalar_one()
     assert stored == hash_token(body["access_token"])
@@ -115,6 +115,8 @@ async def test_login_200_and_new_session_each_time(
     assert r1.json()["access_token"] != r2.json()["access_token"]
     assert r1.json()["home"] == reg["home"]
     assert r1.json()["user"]["id"] == reg["user"]["id"]  # type: ignore[index]
+    assert r1.json()["expires_at"] is None
+    assert set(r1.json()) == {"access_token", "token_type", "expires_at", "user", "home"}
     async with async_sessionmaker(db_engine)() as s:
         n = (await s.execute(select(func.count()).select_from(Session))).scalar_one()
     assert n == 3  # register + 2 logins; earlier sessions stay valid
@@ -213,3 +215,25 @@ async def test_logout_bad_or_missing_token_401(api: httpx.AsyncClient) -> None:
         assert r.status_code == 401
         assert r.headers["www-authenticate"] == "Bearer"
         assert r.json()["error"]["code"] == "not_authenticated"
+
+
+async def test_token_still_works_after_old_expiry_and_ends_on_logout(
+    api: httpx.AsyncClient,
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from app.core import clock
+
+    start = datetime(2026, 12, 13, 10, 0, tzinfo=UTC)
+    t = {"now": start}
+    clock.set_clock(lambda: t["now"])
+    try:
+        reg = await register_user(api)
+        t["now"] = start + timedelta(days=181)
+        assert (await api.get("/api/v1/me", headers=bearer(reg["access_token"]))).status_code == 200
+        t["now"] = start + timedelta(days=2000)
+        assert (await api.get("/api/v1/me", headers=bearer(reg["access_token"]))).status_code == 200
+        assert (await api.post(LOGOUT, headers=bearer(reg["access_token"]))).status_code == 204
+        assert (await api.get("/api/v1/me", headers=bearer(reg["access_token"]))).status_code == 401
+    finally:
+        clock.reset_clock()

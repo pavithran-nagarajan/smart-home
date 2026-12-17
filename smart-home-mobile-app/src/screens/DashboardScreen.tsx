@@ -1,13 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Alert,
-  AppState,
-  RefreshControl,
-  ScrollView,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { Alert, AppState, RefreshControl, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { logout } from '../api/auth';
@@ -19,20 +12,11 @@ import ErrorBanner from '../components/ErrorBanner';
 import IconButton from '../components/IconButton';
 import ListGroup from '../components/ListGroup';
 import ListRow from '../components/ListRow';
-import NavCard from '../components/NavCard';
 import SectionHeader from '../components/SectionHeader';
 import ServerCard, { type ServerStatus } from '../components/ServerCard';
 import Skeleton from '../components/Skeleton';
 import StatusBanner from '../components/StatusBanner';
 import { firstName, greetingFor } from '../home/greeting';
-import {
-  ACCOUNT_CAPTION,
-  ACCOUNT_TITLE,
-  MEMBERS_CAPTION,
-  MEMBERS_HINT,
-  MEMBERS_TITLE,
-  YOUR_HOME,
-} from '../members/messages';
 import type { HomeTabProps } from '../navigation/types';
 import { displayAddress } from '../server/address';
 import { useAuthStore } from '../store/authStore';
@@ -55,15 +39,11 @@ import {
 
 export const OFFLINE_BANNER = "Can't reach your home server";
 
-/** Above this font scale the two nav cards stack (design 003, Q9). */
-const STACK_FONT_SCALE = 1.3;
-
 type Props = HomeTabProps<'Home'>;
 
 export default function DashboardScreen({ navigation }: Props) {
   const styles = useStyles();
   const theme = useTheme();
-  const { fontScale } = useWindowDimensions();
   const activeServer = useServerStore((state) =>
     state.servers.find((server) => server.id === state.activeServerId),
   );
@@ -147,7 +127,6 @@ export default function DashboardScreen({ navigation }: Props) {
   // Computed on every render, so it follows the clock on refocus and refresh.
   const greeting = greetingFor(new Date());
   const name = data ? firstName(data.user.name) : null;
-  const stackCards = fontScale > STACK_FONT_SCALE;
 
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
@@ -228,33 +207,6 @@ export default function DashboardScreen({ navigation }: Props) {
           <StatusBanner tone="neutral" title={NO_DEVICES_TITLE} message={NO_DEVICES_MESSAGE} />
         </View>
 
-        {data || isError ? (
-          <>
-            <SectionHeader title={YOUR_HOME} />
-            <View style={stackCards ? styles.cardsColumn : styles.cardsRow}>
-              {data?.home.role === 'owner' ? (
-                <NavCard
-                  title={MEMBERS_TITLE}
-                  caption={MEMBERS_CAPTION}
-                  icon="group"
-                  accessibilityHint={MEMBERS_HINT}
-                  onPress={() => navigation.navigate('Members')}
-                  testID="card-members"
-                  style={stackCards ? styles.stackedCard : undefined}
-                />
-              ) : null}
-              <NavCard
-                title={ACCOUNT_TITLE}
-                caption={ACCOUNT_CAPTION}
-                icon="person"
-                onPress={() => navigation.navigate('Account')}
-                testID="card-account"
-                style={stackCards ? styles.stackedCard : undefined}
-              />
-            </View>
-          </>
-        ) : null}
-
         <SectionHeader title={SECURITY} />
         <ListGroup>
           <ListRow
@@ -296,7 +248,4 @@ const useStyles = makeStyles((t) => ({
   },
   greeting: { flex: 1, marginRight: t.space.md },
   block: { marginBottom: t.space.cardGap },
-  cardsRow: { flexDirection: 'row', gap: t.space.cardGap },
-  stackedCard: { flex: 0, alignSelf: 'stretch' },
-  cardsColumn: { flexDirection: 'column', gap: t.space.cardGap },
 }));

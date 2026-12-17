@@ -4,10 +4,7 @@
 export const YOUR_HOME = 'Your home';
 
 export const MEMBERS_TITLE = 'Members';
-export const MEMBERS_CAPTION = 'Manage people and registration';
-export const MEMBERS_HINT = 'Opens the list of people in this home';
 export const ACCOUNT_TITLE = 'Account';
-export const ACCOUNT_CAPTION = 'Your details and account';
 
 export const peopleHeading = (count: number): string => `People in this home (${count})`;
 

@@ -1,0 +1,31 @@
+# E2E 17: app lock on a phone without a fingerprint or screen lock (the main suite's emulator).
+# Register a new user, open Settings: the App lock section is there, the switch cannot be used and
+# the reason is shown; no fingerprint offer appears after signing in. Port 8000 API; app data is
+# not cleared. On an emulator that has a fingerprint (the app-lock AVD) the switch is usable, so
+# this flow is for the plain emulator; applock/app-lock.yaml covers the other one.
+appId: com.smarthome.app
+env:
+  NAME: E2E Tester
+  PASSWORD: E2e-password-123
+---
+- evalScript: ${output.email = 'e2e.' + Date.now() + '@example.com'}
+- runFlow: subflows/launch-clean.yaml
+- runFlow:
+    file: subflows/register.yaml
+    env:
+      NAME: ${NAME}
+      EMAIL: ${output.email}
+      PASSWORD: ${PASSWORD}
+- assertNotVisible: 'Unlock Smart Home with your fingerprint\?'
+- tapOn:
+    id: 'tab-settings'
+- assertVisible: 'App lock'
+- assertVisible:
+    id: 'switch-app-lock'
+    enabled: false
+- assertVisible:
+    id: 'app-lock-unavailable'
+- assertVisible: 'Set up a screen lock and add a fingerprint in your phone.s settings to use fingerprint unlock\.'
+- tapOn:
+    id: 'tab-home'
+- assertVisible: 'Good (morning|afternoon|evening).*'

@@ -44,16 +44,17 @@ class AuthResult:
 
 
 def default_home_name(user_name: str) -> str:
-    """ "<first word of name>'s Home", cut to 100 characters (ADR 0003)."""
+    """The default home name, "<first word of name>'s Home", cut to 100 characters (ADR 0003)."""
     parts = user_name.split()
     first = parts[0] if parts else user_name
     return f"{first}'s Home"[:_MAX_HOME_NAME]
 
 
-def new_session(
-    user_id: uuid.UUID, settings: Settings, now: datetime, user_agent: str | None
-) -> tuple[str, Session]:
-    """Build (not persist) a session. Returns (plain token, Session with hashed token)."""
+def new_session(user_id: uuid.UUID, now: datetime, user_agent: str | None) -> tuple[str, Session]:
+    """Build (not persist) a session. Returns (plain token, Session with hashed token).
+
+    `expires_at` stays None: a sign-in never expires (ADR 0014).
+    """
     token = new_session_token()
     session = Session(
         user_id=user_id,
@@ -61,7 +62,7 @@ def new_session(
         user_agent=user_agent[:_MAX_USER_AGENT] if user_agent else None,
         created_at=now,
         last_used_at=now,
-        expires_at=now + timedelta(days=settings.session_idle_days),
+        expires_at=None,
     )
     return token, session
 
@@ -99,7 +100,7 @@ async def register(
         created_at=now,
         updated_at=now,
     )
-    token, session = new_session(user.id, settings, now, user_agent)
+    token, session = new_session(user.id, now, user_agent)
 
     await member_service.lock_household(db)
     row = await server_service.get_server_settings(db)
@@ -140,7 +141,7 @@ def not_authenticated() -> AppError:
 async def resolve_session(
     db: AsyncSession, token: str, settings: Settings, now: datetime
 ) -> tuple[Session, User, Literal["owner", "member"]]:
-    """Look up a session by token hash, validate it and apply the throttled sliding touch.
+    """Look up a session by token hash, validate it and apply the throttled `last_used_at` touch.
 
     The same query requires a home_members row; a user without one is rejected like a bad token.
     """
@@ -155,18 +156,15 @@ async def resolve_session(
     if row is None:
         raise not_authenticated()
     session, user, role = row
-    max_expiry = session.created_at + timedelta(days=settings.session_max_days)
     if (
         session.revoked_at is not None
-        or session.expires_at <= now
-        or max_expiry <= now
+        or (session.expires_at is not None and session.expires_at <= now)
         or not user.is_active
     ):
         raise not_authenticated()
 
     if now - session.last_used_at >= timedelta(minutes=settings.session_touch_interval_minutes):
         session.last_used_at = now
-        session.expires_at = min(now + timedelta(days=settings.session_idle_days), max_expiry)
         await db.commit()
     return session, user, server_service.to_role(role)
 
@@ -183,7 +181,6 @@ def invalid_credentials() -> AppError:
 async def login(
     db: AsyncSession,
     data: LoginIn,
-    settings: Settings,
     now: datetime,
     user_agent: str | None = None,
 ) -> AuthResult:
@@ -210,7 +207,7 @@ async def login(
     if role is None:  # access removed: same answer as a wrong password
         raise invalid_credentials()
     server = await server_service.get_server_settings(db)
-    token, session = new_session(user.id, settings, now, user_agent)
+    token, session = new_session(user.id, now, user_agent)
     db.add(session)
     await db.commit()
     return AuthResult(

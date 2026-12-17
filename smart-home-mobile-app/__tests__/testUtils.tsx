@@ -29,7 +29,7 @@ export function apiResponse(status: number, body?: unknown, headers: Record<stri
 }
 
 export const TEST_SERVER_ID = '5b0c8f7e-0c1e-4c39-9a51-0f3f2b7d4a10';
-export const TEST_BASE_URL = 'https://api.test.example';
+const TEST_BASE_URL = 'https://api.test.example';
 
 /** Make `baseUrl` the active server (in memory only; no keychain involved). */
 export function seedActiveServer(

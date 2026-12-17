@@ -22,8 +22,7 @@ env:
     env:
       EMAIL: ${output.m1Email}
       PASSWORD: ${PASSWORD}
-- tapOn:
-    id: 'card-account'
+- runFlow: subflows/open-account.yaml
 - tapOn:
     id: 'button-delete-my-account'
 - assertVisible: 'Delete your account\?'

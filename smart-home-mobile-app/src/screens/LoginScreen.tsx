@@ -7,6 +7,7 @@ import { View } from 'react-native';
 
 import { login } from '../api/auth';
 import { ApiError } from '../api/errors';
+import { requestOfferAfterSignIn } from '../applock/useAppLockOffer';
 import { commonErrorMessage, GENERIC_MESSAGE } from '../api/errorMessages';
 import { loginSchema, type LoginFormValues, toLoginRequest } from '../auth/validation';
 import AppText from '../components/AppText';
@@ -53,7 +54,10 @@ export default function LoginScreen({ navigation }: Props) {
       const auth = await login(toLoginRequest(values));
       return { auth, serverId };
     },
-    onSuccess: ({ auth, serverId }) => signIn(auth, serverId),
+    onSuccess: async ({ auth, serverId }) => {
+      await signIn(auth, serverId);
+      requestOfferAfterSignIn();
+    },
     onError: (error) => {
       if (error instanceof ApiError && error.status === 401) {
         setBanner(INVALID_CREDENTIALS_MESSAGE);

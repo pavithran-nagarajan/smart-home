@@ -28,6 +28,22 @@ npx expo run:android
 
 JS-only changes (screens, components) reach the installed dev client through Metro and need no rebuild.
 
+Fingerprint unlock (requirement 004) added two native packages, `expo-local-authentication` and
+`expo-screen-capture`, so the dev client must be rebuilt once with them (an old dev client shows a
+"native module not found" error as soon as the lock code runs). The `android/` folder is generated and
+git-ignored, so regenerate it from the config:
+
+```
+npx expo prebuild --platform android --clean
+npx expo run:android
+```
+
+The merged manifest must contain `USE_BIOMETRIC` and `USE_FINGERPRINT` and neither
+`READ_EXTERNAL_STORAGE` nor `READ_MEDIA_IMAGES`: `app.config.ts` lists those two under
+`android.blockedPermissions` because `expo-screen-capture` asks for them for a screenshot listener
+the app never uses. `DETECT_SCREEN_CAPTURE` must stay: on Android 14+ the module registers its
+screenshot observer when it loads, and without that permission the app fails to start.
+
 ### Day-to-day
 
 ```
@@ -69,16 +85,17 @@ the same DB. Only fake data is used (example.com emails, fake phone numbers).
 | `register-duplicate.yaml`   | Registering a taken email shows "An account with this email already exists." under Email.                                                                                                                                             |
 | `register-phone.yaml`       | India + 9 digits shows the India length error; switching to Singapore re-checks it; Singapore + 8 digits registers and lands on Home.                                                                                                 |
 | `theme-and-tabs.yaml`       | Register, visit the Rooms, Automations and Settings tabs, choose Light, restart and see it is still chosen, switch back to Dark, return to Home.                                                                                      |
+| `app-lock-unavailable.yaml` | The emulator without a screen lock: Settings shows the App lock section with the switch disabled and the reason, and no fingerprint offer appears after registering.                                                                  |
 | `first-run-server.yaml`     | Clear app data; the server page shows first; register `localhost:8000`; Login shows the server; after a restart Login shows again, not the server page.                                                                               |
 | `server-bad-address.yaml`   | `localhost:9` shows "Can't reach a server...", `localhost:8081` (Metro) shows "This address is not a Smart Home server.", `http://example.com` shows the https message; the server page stays; then the real test API works.          |
 | `switch-server.yaml`        | Needs a second test API on port 8002. Switch server, Back keeps the user signed in; register `localhost:8002` and a user there; switch to the first server and back with no sign-in; Logout on one server leaves the other signed in. |
 | `switch-three-servers.yaml` | Needs 8000, 8002 and the members API on 8003. Signed in on all three, switch 8000, 8002, 8003, 8000 from the saved list; each opens its Home, never Login.                                                                            |
 
-| `members-promote.yaml` | Members test API on 8003. The owner opens Members, sees "You" and the roles, makes a member an owner ("Yes, make owner"); that person signs in and sees the Members card. |
+| `members-promote.yaml` | Members test API on 8003. The owner opens Members, sees "You" and the roles, makes a member an owner ("Yes, make owner"); that person signs in and sees the Members row in Settings. |
 | `members-delete.yaml` | Members test API on 8003. The owner deletes a member ("Yes, delete"); the row disappears, the member's token gets 401 (host-side check), and signing in as them gives "Email or password is incorrect". |
 | `members-last-owner.yaml` | Members test API on 8003. The only owner sees "You're the only owner of this home..." on Account (no delete button) and the caption on Members (no step-down); the server answers 409 `last_owner` (host-side check). |
 | `registration-toggle.yaml` | Members test API on 8003. The owner turns the Registration switch off; Create an account shows "Registration is closed on this server"; on again, the form shows. |
-| `member-no-members.yaml` | Members test API on 8003. A member sees no Members card, sees Account with "Member" and Delete my account; the server answers 403 to every owner action from them (host-side check). |
+| `member-no-members.yaml` | Members test API on 8003. A member sees no Members row in Settings, sees Account with "Member" and Delete my account; the server answers 403 to every owner action from them (host-side check). |
 | `account-delete-self.yaml` | Members test API on 8003. A member deletes their account: a wrong password shows "That password is incorrect.", the right one lands on Login with "Your account has been deleted.", and they cannot sign in again. |
 | `session-ended.yaml` | Members test API on 8003 and a server on 8000. A member's sign-in ends (the owner deletes them on the server); switching back to 8003 shows Login with "Your sign-in to ... has ended". |
 | `edit-details.yaml` | Members test API on 8003. A member edits name, phone (India length error, Singapore number, removed) and email (existing email, wrong password, right password) on Edit details, and signs in with the new email. |
@@ -87,7 +104,20 @@ the same DB. Only fake data is used (example.com emails, fake phone numbers).
 
 `e2e/scripts/members-api.js` runs on the PC in three modes: `seed` (the fixed owner and fresh members; it also outputs `homeName`), `check` (host-side checks such as `token-rejected` and `rename-forbidden`) and `act` (arrange or reset server state: `ACTION: delete-member` with `OWNER_TOKEN` and `TARGET_ID`, `ACTION: set-home-name` with `OWNER_TOKEN` and `NAME`).
 
-Shared steps are in `e2e/subflows/` (`launch-clean`, `open-app`, `open-app-raw`, `register-server`, `try-address`, `register`, `fill-register`, `logout`, `use-server`, `sign-in`).
+Shared steps are in `e2e/subflows/` (`launch-clean`, `open-app`, `open-app-raw`, `register-server`, `try-address`, `register`, `fill-register`, `logout`, `use-server`, `sign-in`, `open-members`, `open-account`, `dismiss-app-lock-offer`, `applock-enter-pin`). `sign-in` and `register` end by tapping "Not now" on the one-time fingerprint offer if it shows, so the main suite also passes on an emulator that has a fingerprint.
+
+#### App lock flows
+
+The main suite runs on an emulator **without a screen lock** (the lock is never on and the offer never shows); `app-lock-unavailable.yaml` checks that. The fingerprint itself cannot be driven by Maestro, so `e2e/applock/app-lock.yaml` (outside the top-level glob, run on its own) uses Android's PIN fallback on an emulator (API 30+) prepared once:
+
+```
+adb -s emulator-5554 shell locksettings set-pin 1111
+# Settings > Security > Fingerprint, then touch the sensor until it is enrolled:
+adb -s emulator-5554 emu finger touch 1
+maestro test e2e/applock/app-lock.yaml --device emulator-5554
+```
+
+It registers a user, answers the offer with Yes (PIN `1111`), checks the cold-start lock screen shows no household data, that a quick switch away does not ask, that more than 65 seconds away does (Back keeps the app locked with an Unlock button), and ends with the lock off. To enter the fingerprint by hand instead, run `adb -s emulator-5554 emu finger touch 1` while the prompt shows. Selectors used: `switch-app-lock`, `screen-app-lock`, `button-unlock`, `app-lock-unavailable`, `app-lock-note`, `app-lock-cover`, `app-lock-error`. Remove the lock afterwards with `adb -s emulator-5554 shell locksettings clear --old 1111`.
 
 The app now keeps one sign-in per saved server, and they persist between flows. A flow that needs a signed-out start uses `launch-clean` (it logs out of whichever server is active; other servers stay signed in) and `use-server` (it ends on Login for the given address, logging out of it first when its stored sign-in opened Home). Flows must not assume a server is signed out only because an earlier flow left it.
 `e2e/config.yaml` runs the top-level flows in order.
@@ -207,7 +237,9 @@ card (the `.` stands for the `·` separator),
 `tab-settings`, the theme radios `theme-option-dark`, `theme-option-light` and
 `theme-option-system`, `button-logout`, `server-card`, and the text-field test ids `input-name`,
 `input-email`, `input-phone-optional`, `input-password`, `input-confirm-password` and
-`input-server-address`. The user-management flows also use `card-members`, `card-account`,
+`input-server-address`. The user-management flows also use `settings-members`, `settings-account`
+(the subflows `open-members` and `open-account` go through the Settings tab; Back from either lands on
+Settings, so a flow that expects Home taps `tab-home` first),
 `member-<user id>`, `member-role-<user id>`, `button-make-owner-<user id>`,
 `button-step-down-<user id>`, `button-delete-account-<user id>`, `switch-registration`,
 `button-delete-my-account`, `button-confirm-delete-account`, `button-go-to-members` and

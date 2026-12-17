@@ -21,8 +21,7 @@ env:
     env:
       EMAIL: ${output.ownerEmail}
       PASSWORD: ${PASSWORD}
-- tapOn:
-    id: 'card-account'
+- runFlow: subflows/open-account.yaml
 - extendedWaitUntil:
     visible: 'You.re the only owner of this home.*'
     timeout: 30000

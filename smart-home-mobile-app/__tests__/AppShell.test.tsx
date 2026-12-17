@@ -3,6 +3,7 @@ import * as ExpoFont from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 
 import App from '../src/App';
+import { useAppLockStore } from '../src/applock/appLockStore';
 import { usePreferencesStore } from '../src/store/preferencesStore';
 import { useAuthStore } from '../src/store/authStore';
 import { useServerStore } from '../src/store/serverStore';
@@ -26,6 +27,7 @@ beforeEach(() => {
   useServerStore.setState({ status: 'ready' });
   useAuthStore.setState({ status: 'signedOut', token: null, tokenServerId: null });
   usePreferencesStore.setState({ status: 'ready', theme: 'dark', saveFailed: false });
+  useAppLockStore.setState({ phase: 'off', everUnlocked: true, covered: false });
 });
 
 describe('App shell', () => {
@@ -42,6 +44,16 @@ describe('App shell', () => {
     expect(screen.getByLabelText('Loading Smart Home')).toBeTruthy();
     expect(screen.queryByText('navigator')).toBeNull();
     await act(async () => usePreferencesStore.setState({ status: 'ready' }));
+    expect(screen.getByText('navigator')).toBeTruthy();
+  });
+
+  it('shows the splash until the lock phase is known, even when the preferences are ready', async () => {
+    useAppLockStore.setState({ phase: 'starting', everUnlocked: false });
+    await render(<App />);
+    expect(screen.getByLabelText('Loading Smart Home')).toBeTruthy();
+    expect(screen.queryByText('navigator')).toBeNull();
+    expect(screen.queryByTestId('screen-app-lock')).toBeNull();
+    await act(async () => useAppLockStore.setState({ phase: 'off', everUnlocked: true }));
     expect(screen.getByText('navigator')).toBeTruthy();
   });
 

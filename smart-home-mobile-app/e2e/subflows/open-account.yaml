@@ -1,0 +1,11 @@
+# From any tab: open Settings, then Account, and wait for the Account screen.
+appId: com.smarthome.app
+---
+- tapOn:
+    id: 'tab-settings'
+- tapOn:
+    id: 'settings-account'
+- extendedWaitUntil:
+    visible:
+      id: 'screen-account'
+    timeout: 30000

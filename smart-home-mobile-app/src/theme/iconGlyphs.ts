@@ -36,6 +36,7 @@ export const ICON_GLYPHS = {
   movie: 0xe404,
   bedtime: 0xf159,
   wb_sunny: 0xe430,
+  fingerprint: 0xe90d,
 } as const;
 
 export type IconName = keyof typeof ICON_GLYPHS;

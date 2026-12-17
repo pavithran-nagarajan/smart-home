@@ -27,7 +27,7 @@ export interface ServerInfoOut {
 export interface AuthOut {
   access_token: string;
   token_type: 'bearer';
-  expires_at: string;
+  expires_at: string | null;
   user: UserOut;
   home: HomeOut;
 }

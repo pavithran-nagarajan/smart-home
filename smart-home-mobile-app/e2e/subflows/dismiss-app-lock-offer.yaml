@@ -1,0 +1,14 @@
+# After a password sign-in or registration: if the one-time "Unlock Smart Home with your
+# fingerprint?" offer shows (only on a phone or emulator with a fingerprint set up), tap "Not now".
+# On the main suite's emulator without a screen lock the offer never shows and this does nothing.
+appId: com.smarthome.app
+---
+- extendedWaitUntil:
+    visible: 'Unlock Smart Home with your fingerprint\?'
+    timeout: 2000
+    optional: true
+- runFlow:
+    when:
+      visible: 'Unlock Smart Home with your fingerprint\?'
+    commands:
+      - tapOn: '(?i)not now'

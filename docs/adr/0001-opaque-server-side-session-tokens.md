@@ -1,7 +1,7 @@
 # 0001 Opaque server-side session tokens instead of JWT
 
 Date: 2026-12-12
-Status: Accepted
+Status: Accepted. Amended 2026-12-17 by [0014 Sign-ins never expire](0014-sign-ins-never-expire.md): the "Sliding expiry" bullet below no longer applies; sessions have no time limit and `expires_at` is NULL.
 Requirement: [001 Registration, login and dashboard](../requirements/001-user-registration.md)
 
 ## Context

@@ -92,7 +92,7 @@ function authBody(token: string): AuthOut {
   return {
     access_token: token,
     token_type: 'bearer',
-    expires_at: '2027-01-01T00:00:00Z',
+    expires_at: null,
     user: {
       id: 'u1',
       name: 'Asha Rao',

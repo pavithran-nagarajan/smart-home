@@ -95,6 +95,43 @@ one stays owner and the others become members (a warning lists their ids). If re
 switched off in the app, a warning tells you to set `REGISTRATION_ENABLED=false` before starting
 the older server, otherwise registration would be open there.
 
+## Upgrading to 0004 (sign-ins never expire)
+
+Migration `0004_sessions_never_expire` makes `sessions.expires_at` nullable (NULL means "does not
+expire") and sets it to NULL on every session that is neither revoked nor already expired. Sessions
+that had already expired stay ended. Do this once, in this order:
+
+1. Stop the API.
+2. Back up the database: copy `data/smart_home.db` together with its `-wal` and `-shm` files, or run
+   `sqlite3 data/smart_home.db ".backup data/smart_home.pre-0004.db"`.
+3. `.venv\Scripts\alembic upgrade head` (it logs how many sessions stopped expiring).
+4. Check: `alembic current` shows `0004_sessions_never_expire`, and the phone is still signed in.
+
+`alembic downgrade -1` gives every non-expiring session a date 30 days ahead and restores NOT NULL.
+Sessions older than 180 days end at their next request on the older server.
+
+## Sign-ins
+
+A sign-in lasts until the person logs out, removes the server in the app, deletes their account, an
+owner deletes their account, or the app signs out of every saved server because the phone's
+fingerprints or screen lock were removed while the app lock was on. There is no time limit and no
+idle limit. `expires_at` in the login and register responses is always `null`. `last_used_at` is
+still updated (at most once per `SESSION_TOUCH_INTERVAL_MINUTES`).
+
+A copied token works until it is revoked, so keep the app lock on and treat a lost phone seriously.
+
+### Lost phone
+
+Until "sign out all devices" exists, on the server machine (the API may be running or stopped):
+
+```
+sqlite3 data/smart_home.db "DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = 'person@example.com');"
+```
+
+This signs that person out on every phone: their next request gets 401. Alternatively an owner can
+delete a lost member's account on the Members page; the person then registers again and signs in on
+their other phones.
+
 ## Who can register
 
 Use the **Registration** switch on the Members page of the app (owners only). It is stored in the
@@ -153,14 +190,15 @@ Set in the environment or in `.env` (see `.env.example`).
 | `APP_ENV` | `development` | `development`, `production` or `test` |
 | `DATABASE_URL` | `sqlite+aiosqlite:///./data/smart_home.db` | |
 | `REGISTRATION_ENABLED` | `true` | See below |
-| `SESSION_IDLE_DAYS` | `30` | Sliding idle lifetime of a login |
-| `SESSION_MAX_DAYS` | `180` | Absolute cap, after which the user must log in again |
-| `SESSION_TOUCH_INTERVAL_MINUTES` | `60` | Throttles `last_used_at` writes |
+| `SESSION_TOUCH_INTERVAL_MINUTES` | `60` | Throttles `last_used_at` writes (sign-ins never expire; see "Sign-ins") |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | `20` | Per client IP, across register, login and logout |
 | `LOGIN_FAILS_PER_EMAIL` | `5` | Failed logins per email per 15 minutes before 429 (wrong passwords on Delete my account count too) |
 | `MEMBER_ACTIONS_PER_MINUTE` | `30` | Per signed-in user, across role changes, deletions, the registration switch and Delete my account |
 | `TRUST_PROXY_HEADERS` | `false` | Read the client IP from `CF-Connecting-IP` / `X-Forwarded-For` |
 | `LOG_LEVEL` | `INFO` | |
+
+An old `.env` that still sets `SESSION_IDLE_DAYS` or `SESSION_MAX_DAYS` keeps working: both are
+ignored.
 
 ### REGISTRATION_ENABLED
 

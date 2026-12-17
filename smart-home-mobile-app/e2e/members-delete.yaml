@@ -21,8 +21,7 @@ env:
     env:
       EMAIL: ${output.ownerEmail}
       PASSWORD: ${PASSWORD}
-- tapOn:
-    id: 'card-members'
+- runFlow: subflows/open-members.yaml
 - extendedWaitUntil:
     visible:
       id: 'member-${output.m1Id}'
@@ -45,6 +44,8 @@ env:
       PASSWORD: ${PASSWORD}
 # And they cannot sign in again.
 - pressKey: Back
+- tapOn:
+    id: 'tab-home'
 - extendedWaitUntil:
     visible: 'Good (morning|afternoon|evening).*'
     timeout: 20000

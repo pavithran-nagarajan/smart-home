@@ -5,13 +5,15 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { queryClient } from '../../src/api/queryClient';
 import type { AuthOut } from '../../src/api/types';
 import LoginScreen from '../../src/screens/LoginScreen';
+import { useAppLockStore } from '../../src/applock/appLockStore';
 import { useAuthStore } from '../../src/store/authStore';
+import { useServerStore } from '../../src/store/serverStore';
 import { apiResponse, renderWithProviders, seedActiveServer } from '../testUtils';
 
 const AUTH: AuthOut = {
   access_token: 'tok-1',
   token_type: 'bearer',
-  expires_at: '2027-01-01T00:00:00Z',
+  expires_at: null,
   user: { id: 'u1', name: 'Asha', email: 'asha@example.com', phone: null, created_at: 'x' },
   home: { server_id: '5b0c8f7e-0c1e-4c39-9a51-0f3f2b7d4a10', name: "Asha's Home", role: 'owner' },
 };
@@ -48,6 +50,7 @@ beforeEach(() => {
   queryClient.clear();
   useAuthStore.setState({ status: 'signedOut', token: null, tokenServerId: null, notice: null });
   seedActiveServer();
+  useAppLockStore.setState({ pendingOffer: false });
 });
 
 describe('LoginScreen notices', () => {
@@ -153,6 +156,36 @@ describe('LoginScreen', () => {
       email: 'asha@example.com',
       password: 'secret-pw',
     });
+  });
+
+  it('requests the fingerprint offer after a successful sign-in', async () => {
+    fetchMock.mockResolvedValue(apiResponse(200, AUTH));
+    await renderLogin();
+    await fill('asha@example.com', 'secret-pw');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(useAppLockStore.getState().pendingOffer).toBe(true));
+  });
+
+  it('requests no offer when the sign-in failed or was dropped', async () => {
+    fetchMock.mockResolvedValue(
+      apiResponse(401, { error: { code: 'invalid_credentials', message: 'x' } }),
+    );
+    await renderLogin();
+    await fill('asha@example.com', 'wrong-pw');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+    await screen.findByRole('alert');
+    expect(useAppLockStore.getState().pendingOffer).toBe(false);
+
+    // The server changed while the request ran: signIn drops the token, so no offer either.
+    fetchMock.mockImplementation(async () => {
+      useServerStore.setState({ activeServerId: null });
+      return apiResponse(200, AUTH);
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await act(async () => undefined);
+    expect(useAuthStore.getState().status).toBe('signedOut');
+    expect(useAppLockStore.getState().pendingOffer).toBe(false);
   });
 
   it('shows a loading state and disables the form while submitting', async () => {

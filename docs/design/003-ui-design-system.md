@@ -5,6 +5,7 @@ Also reads: [000 Product goals](../requirements/000-product-goals.md), [001](../
 ADRs: [0009 Theme tokens and preference storage](../adr/0009-theme-tokens-and-preference-storage.md) (new), [0010 Bundled Inter and Material Symbols font](../adr/0010-bundled-inter-and-material-symbols-font.md) (new), [0011 Bottom tabs inside the signed-in stack](../adr/0011-bottom-tabs-inside-the-signed-in-stack.md) (new)
 Status: Draft for review. Date: 2026-12-15. Built on HEAD 2e4919b (design 002 tasks U1 to U17 done).
 Updated 2026-12-16 for requirement section 6a (fixes after the first review): see **section 14** and tasks **V16 to V19**. The design preview is removed; text about it is marked **Superseded (2026-12-16)**.
+Updated 2026-12-17 for requirement section 6b (Home clean-up): see **section 15** and task **V20** (scheduled in [design 004](004-fingerprint-unlock-and-lasting-sign-in.md) section 10). The "Your home" cards on Home are removed; text about them is marked **Superseded (2026-12-17)**.
 
 Mobile only. No API, server, database, WebSocket or MQTT change. Nothing here goes beyond SQLite.
 
@@ -400,13 +401,13 @@ HomeTabProps<T> = CompositeScreenProps<BottomTabScreenProps<MainTabParamList, T>
 | From | Action | Opens |
 | --- | --- | --- |
 | Home server card "Switch" | `navigation.navigate('SwitchServer')` | SwitchServer over the tabs |
-| Home "Members" / "Account" cards | `navigate('Members' / 'Account')` | Over the tabs; Back returns to Home |
+| ~~Home "Members" / "Account" cards~~ (Superseded 2026-12-17: removed, section 15) | ~~`navigate('Members' / 'Account')`~~ | ~~Over the tabs; Back returns to Home~~ |
 | Settings rows Account, Members, Switch server (~~Design preview~~, removed 2026-12-16) | same navigate calls | Over the tabs; Back returns to Settings |
 | Account "Go to Members" | `navigate('Members')` | Unchanged |
 | Login "Change server" | unchanged | ChangeServer |
 
 ### 5.3 Selectors that must stay stable
-Kept exactly: `button-switch-server` (now on the server card), `card-members`, `card-account`, `button-change-server`, `button-register-my-server`, `input-*` (derived from labels), `button-sign-in`, `button-create-account`, `switch-registration`, `member-*`, `button-make-owner-*`, `button-step-down-*`, `button-delete-account-*`, `button-delete-my-account`, `button-confirm-delete-account`, `button-go-to-members`, `screen-members`, `screen-account`, `dashboard-scroll`, `server-row-*`, `register-closed`, `registration-card`.
+Kept exactly: `button-switch-server` (now on the server card), ~~`card-members`, `card-account`~~ (Superseded 2026-12-17: removed with the cards; use `tab-settings` then `settings-members` / `settings-account`, section 15), `button-change-server`, `button-register-my-server`, `input-*` (derived from labels), `button-sign-in`, `button-create-account`, `switch-registration`, `member-*`, `button-make-owner-*`, `button-step-down-*`, `button-delete-account-*`, `button-delete-my-account`, `button-confirm-delete-account`, `button-go-to-members`, `screen-members`, `screen-account`, `dashboard-scroll`, `server-row-*`, `register-closed`, `registration-card`.
 
 Also kept: the accessibility label **"Logout"** (now the icon button's label, testID `button-logout`), the alert texts "Log out?" and "Log out", "Loading Smart Home", "Loading your home", "Loading members", "Country code, …", and "Server: {address}" on **Login**.
 
@@ -482,7 +483,7 @@ Common: screens use `background`. Tab screens use `SafeAreaView edges={['top']}`
    - `onSwitch` navigates to `SwitchServer`.
 3. **Offline ErrorBanner** (unchanged behaviour): when `isError && !data`, "Can't reach your home server" (network) or the generic message, with Retry.
 4. **StatusBanner tone="neutral"**: title "No devices yet", message "Add cameras and sensors to monitor your home." Accessibility label "No devices yet. Add cameras and sensors to monitor your home." The secure state ("Home is secure" / "No new alerts", `secure` colours) is **not** shown in this stage.
-5. **SectionHeader "Your home"** and a row (`gap space.cardGap`) with these cards, shown when `data || isError` (unchanged rule):
+5. **Superseded (2026-12-17, requirement 6b): this section is removed from Home (section 15). Members and Account open from Settings.** ~~**SectionHeader "Your home"** and a row (`gap space.cardGap`) with these cards, shown when `data || isError` (unchanged rule):~~
    - `NavCard` **Members** (owners only): icon `group`, caption "Manage people and registration", hint "Opens the list of people in this home", testID `card-members`.
    - `NavCard` **Account**: icon `person`, caption "Your details and account", testID `card-account`.
    - A single card (member) takes the full width. At font scale > 1.3 the row becomes a column.
@@ -907,3 +908,64 @@ Target geometry (all from tokens):
 **V19. Remove the design preview**
 - Files: as listed in 14.4.
 - Done when 14.5 item 4 passes, `npx expo export --platform android` still builds, and `theme-and-tabs.yaml` passes with the new assertion.
+
+---
+
+## 15. Home clean-up (requirement section 6b, added 2026-12-17)
+
+Mobile only, JavaScript only: no dependency, no native change, no rebuild. Scheduled as task V20 in
+[design 004](004-fingerprint-unlock-and-lasting-sign-in.md) section 10 (after the backend tasks, before the rebuild).
+
+### 15.1 Change
+- `DashboardScreen`: delete item 5 of 7.2 (the "Your home" `SectionHeader`, both `NavCard`s, the `data || isError`
+  wrapper, `STACK_FONT_SCALE`, `useWindowDimensions`/`fontScale`, and the styles `cardsRow`, `cardsColumn`,
+  `stackedCard`), and the imports that become unused. Order on Home is now: header, server card, offline banner,
+  status banner, "Security" list.
+- Settings is unchanged: it already has Account (always), Members (owners only, from `me.home.role`) and Switch server
+  (7.4). Its focus refetch of `['me']` already keeps the Members row in step with role changes.
+- `NavCard` has no user left. Deleting it (with its tests and `size.navCardMin`) is part of design 004's clean-up
+  task X13, so V20 stays a pure screen change.
+- Strings: `YOUR_HOME` stays (Settings uses it). `MEMBERS_CAPTION`, `ACCOUNT_CAPTION`, `MEMBERS_HINT` are checked in
+  X13.
+
+### 15.2 Tests (Jest)
+- `__tests__/screens/DashboardScreen.test.tsx`: the describe "Your home" cards and the layout tests on
+  `card-members`/`card-account` (row/column at large font) are replaced by one test: for an owner and for a member,
+  Home shows no "Your home" header and no `card-members` / `card-account`. Role-change tests that watched
+  `card-members` appear and disappear move to `SettingsScreen.test.tsx` and watch `settings-members` (skip any case
+  that file already covers; say which in the report).
+- `__tests__/navigation/RootNavigator.test.tsx`: presses on `card-members` / `card-account` become
+  `tab-settings` then `settings-members` / `settings-account`; "Back returns to Home" becomes "Back returns to
+  Settings".
+- `__tests__/designRules/screens.test.tsx`: the Home states' `ready()` waits for `security-cameras` instead of the
+  cards; add a Settings state if the Members/Account rows are not already covered.
+
+### 15.3 Maestro
+New subflows: `subflows/open-members.yaml` (tap `tab-settings`, tap `settings-members`, wait for
+`People in this home.*`) and `subflows/open-account.yaml` (tap `tab-settings`, tap `settings-account`, wait for
+`screen-account`). After Back from Members or Account the app is on the Settings tab, so a flow that then expects Home
+taps `tab-home` first.
+
+| Flow | Change |
+| --- | --- |
+| `members-promote.yaml` | line 25: `open-members`; after Back (41): tap `tab-home` before the Home marker; line 53: wait for `settings-members` after tapping `tab-settings` |
+| `members-delete.yaml` | line 25: `open-members`; after Back (47): tap `tab-home` |
+| `registration-toggle.yaml` | lines 26 and 54: `open-members`; after each Back (36, 63): tap `tab-home` |
+| `member-no-members.yaml` | lines 27 to 32: tap `tab-settings`; `settings-account` visible; `settings-members` not visible; open Account through `settings-account` |
+| `members-last-owner.yaml` | line 25: `open-account` |
+| `account-delete-self.yaml` | line 26: `open-account` |
+| `edit-details.yaml` | lines 29 and 53: `open-account`; after Back (50): tap `tab-home` before asserting the greeting; after Back (172): tap `tab-home` before `logout` |
+| `rename-home.yaml` | lines 28 and 57: `open-account`; after Back (45): tap `tab-home` before checking the server card and `logout` |
+| `theme-and-tabs.yaml` | add on Home: `assertNotVisible: 'Your home'` |
+
+Line numbers are from commit bd8b57d; the developer follows the intent if they moved. `README.md` (Selectors): replace
+`card-members`, `card-account` with `settings-members`, `settings-account`, and list the two new subflows.
+
+### 15.4 Task
+
+**V20. Remove "Your home" from Home**
+- Files: `src/screens/DashboardScreen.tsx`, the tests in 15.2, the e2e files in 15.3, `e2e/subflows/open-members.yaml`
+  and `e2e/subflows/open-account.yaml` (new), `smart-home-mobile-app/README.md`.
+- Done when: Home shows no "Your home" section for owners and members (both themes, manual); the Jest changes in 15.2
+  pass and `grep -rn "card-members\|card-account" src __tests__ e2e README.md` finds nothing; every flow in 15.3 passes
+  on `emulator-5554`; mobile checks green.

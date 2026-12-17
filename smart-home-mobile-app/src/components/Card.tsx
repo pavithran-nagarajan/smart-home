@@ -13,8 +13,6 @@ export interface CardProps {
   testID?: string;
   /** Shows a state glow: the border takes the state colour and a halo is drawn. */
   glow?: StateKey;
-  /** Pressed look for cards that sit inside a `Pressable` (NavCard). */
-  pressed?: boolean;
   accessibilityRole?: AccessibilityRole;
   accessibilityLabel?: string;
 }
@@ -25,7 +23,6 @@ export default function Card({
   style,
   testID,
   glow,
-  pressed = false,
   accessibilityRole,
   accessibilityLabel,
 }: CardProps) {
@@ -39,7 +36,6 @@ export default function Card({
       style={[
         styles.card,
         padded && styles.padded,
-        pressed && styles.pressed,
         glow !== undefined && { borderColor: theme.state[glow], boxShadow: theme.glow[glow] },
         style,
       ]}
@@ -58,5 +54,4 @@ const useStyles = makeStyles((t) => ({
     boxShadow: t.elevation.card,
   },
   padded: { padding: t.space.md },
-  pressed: { backgroundColor: t.colors.surfaceRaised },
 }));

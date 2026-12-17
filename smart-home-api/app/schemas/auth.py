@@ -85,6 +85,6 @@ class LoginIn(BaseModel):
 class AuthOut(BaseModel):
     access_token: str
     token_type: Literal["bearer"] = "bearer"
-    expires_at: datetime
+    expires_at: datetime | None = None
     user: UserOut
     home: HomeOut

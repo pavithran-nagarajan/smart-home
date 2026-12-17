@@ -25,4 +25,4 @@ export const REMOVE_CONFIRM = 'Yes, remove';
 export const REMOVING = 'Removing...';
 export const removedAnnouncement = (name: string): string => `${name} removed.`;
 export const sessionEndedNotice = (name: string): string =>
-  `Your sign-in to ${name} has ended. It may have expired, or your account may have been removed. Please sign in again.`;
+  `Your sign-in to ${name} has ended. Your account may have been removed. Please sign in again.`;

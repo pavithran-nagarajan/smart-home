@@ -68,7 +68,8 @@ a failure affects one server, and deleting a server deletes exactly its key mate
   generates its Keystore key (tens to a few hundred milliseconds on hardware-backed keystores); later writes reuse it.
   A keychain read happens only at start-up and when opening a server.
 - More live tokens sit on one phone. A lost phone now holds a sign-in for every saved home. Mitigations: Keystore
-  encryption (unchanged), 30-day idle expiry on each server (ADR 0001), revoke on remove, and an owner can delete a
+  encryption (unchanged), ~~30-day idle expiry on each server (ADR 0001)~~ (2026-12-17: sessions no longer expire,
+  ADR 0014; the fingerprint app lock of ADR 0015 takes its place), revoke on remove, and an owner can delete a
   lost member's account. A "sign out all devices" screen and biometric unlock stay under Later and matter more now.
 - "Clear app data" still wipes everything (servers and tokens), and the user starts at the server page. If Android
   backup ever restores the encrypted entries to another phone, the Keystore keys are not restored, reads fail, and

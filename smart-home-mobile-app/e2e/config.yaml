@@ -6,7 +6,8 @@
 # The user-management flows (members-*, registration-toggle, member-no-members,
 # account-delete-self, session-ended, edit-details, rename-home) need a members test API on port 8003
 # with a fresh database (see the README). None of them clears app data.
-# remove-server forgets saved servers, so it runs last.
+# app-lock-unavailable is for the emulator without a screen lock; the applock/ subfolder (the
+# fingerprint flow) is not run by this suite. remove-server forgets saved servers, so it runs last.
 flows:
   - '*.yaml'
 executionOrder:
@@ -21,6 +22,7 @@ executionOrder:
     - register-duplicate
     - register-phone
     - theme-and-tabs
+    - app-lock-unavailable
     - switch-server
     - switch-three-servers
     - members-promote

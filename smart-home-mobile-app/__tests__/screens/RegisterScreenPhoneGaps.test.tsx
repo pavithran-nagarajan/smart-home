@@ -12,7 +12,7 @@ import { apiResponse, installFetch, renderWithProviders, seedActiveServer } from
 const AUTH: AuthOut = {
   access_token: 'tok-new',
   token_type: 'bearer',
-  expires_at: '2027-01-01T00:00:00Z',
+  expires_at: null,
   user: { id: 'u1', name: 'Asha Rao', email: 'asha@example.com', phone: null, created_at: 'x' },
   home: { server_id: '5b0c8f7e-0c1e-4c39-9a51-0f3f2b7d4a10', name: "Asha's Home", role: 'owner' },
 };

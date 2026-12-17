@@ -1,0 +1,10 @@
+# From any tab: open Settings, then Members (owners only), and wait for the people list.
+appId: com.smarthome.app
+---
+- tapOn:
+    id: 'tab-settings'
+- tapOn:
+    id: 'settings-members'
+- extendedWaitUntil:
+    visible: 'People in this home.*'
+    timeout: 30000

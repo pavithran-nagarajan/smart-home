@@ -202,7 +202,9 @@ def test_head_downgrade_base_and_upgrade_on_fresh_file(db_path: Path) -> None:
     command.upgrade(cfg, "head")
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")
-    assert _q(db_path, "SELECT version_num FROM alembic_version") == [("0003_multiple_owners",)]
+    assert _q(db_path, "SELECT version_num FROM alembic_version") == [
+        ("0004_sessions_never_expire",)
+    ]
 
 
 def test_no_drift_after_upgrade_from_0002(db_path: Path) -> None:

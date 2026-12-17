@@ -77,11 +77,12 @@ describe('RootNavigator phases', () => {
     useAuthStore.setState({ status: 'signedIn', token: 't', tokenServerId: TEST_SERVER_ID });
     queryClient.setQueryData(ME_QUERY_KEY, OWNER_ME);
     await renderNavigator();
-    await fireEvent.press(screen.getByTestId('card-members'));
+    await fireEvent.press(screen.getByTestId('tab-settings'));
+    await fireEvent.press(await screen.findByTestId('settings-members'));
     expect(await screen.findByTestId('screen-members')).toBeOnTheScreen();
   });
 
-  it('Account opens from the Dashboard card', async () => {
+  it('Account opens from Settings', async () => {
     seedActiveServer();
     useAuthStore.setState({ status: 'signedIn', token: 't', tokenServerId: TEST_SERVER_ID });
     queryClient.setQueryData(ME_QUERY_KEY, {
@@ -89,8 +90,10 @@ describe('RootNavigator phases', () => {
       home: { ...OWNER_ME.home, role: 'member' },
     });
     await renderNavigator();
-    expect(screen.queryByTestId('card-members')).toBeNull();
-    await fireEvent.press(screen.getByTestId('card-account'));
+    await fireEvent.press(screen.getByTestId('tab-settings'));
+    expect(await screen.findByTestId('settings-account')).toBeOnTheScreen();
+    expect(screen.queryByTestId('settings-members')).toBeNull();
+    await fireEvent.press(screen.getByTestId('settings-account'));
     expect(await screen.findByTestId('screen-account')).toBeOnTheScreen();
   });
 
@@ -112,7 +115,8 @@ describe('RootNavigator phases', () => {
     useAuthStore.setState({ status: 'signedIn', token: 't', tokenServerId: TEST_SERVER_ID });
     queryClient.setQueryData(ME_QUERY_KEY, OWNER_ME);
     await renderNavigator();
-    await fireEvent.press(screen.getByTestId('card-account'));
+    await fireEvent.press(screen.getByTestId('tab-settings'));
+    await fireEvent.press(await screen.findByTestId('settings-account'));
     await fireEvent.press(await screen.findByTestId('button-edit-details'));
     expect(await screen.findByTestId('screen-edit-details')).toBeOnTheScreen();
     expect(screen.getByTestId('input-name').props.value).toBe(OWNER_ME.user.name);
@@ -336,18 +340,21 @@ describe('signed-in tabs (design 003, 5.1)', () => {
     expect(await screen.findByText('Cameras')).toBeOnTheScreen();
   });
 
-  it('Members and Account open over the tabs, and Back returns to Home', async () => {
+  it('Members and Account open over the tabs, and Back returns to Settings', async () => {
     signIn();
     await renderNavigator();
-    await fireEvent.press(screen.getByTestId('card-members'));
+    await fireEvent.press(screen.getByTestId('tab-settings'));
+    await fireEvent.press(await screen.findByTestId('settings-members'));
     expect(await screen.findByTestId('screen-members')).toBeOnTheScreen();
     expect(screen.queryByTestId('tab-home')).toBeNull();
 
     await act(async () => {
       pressBack();
     });
-    expect(await screen.findByTestId('card-members')).toBeOnTheScreen();
-    expect(screen.getByTestId('tab-home')).toBeOnTheScreen();
+    expect(await screen.findByTestId('settings-members')).toBeOnTheScreen();
+    expect(screen.getByTestId('tab-settings').props.accessibilityState).toMatchObject({
+      selected: true,
+    });
   });
 
   it('Back from Settings goes to Home', async () => {
@@ -362,11 +369,5 @@ describe('signed-in tabs (design 003, 5.1)', () => {
     expect(screen.getByTestId('tab-home').props.accessibilityState).toMatchObject({
       selected: true,
     });
-  });
-
-  it('has no DesignPreview route or screen module', () => {
-    expect(() => jest.requireActual('../../src/screens/DesignPreviewScreen')).toThrow(
-      /Cannot find module/,
-    );
   });
 });

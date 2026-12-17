@@ -21,11 +21,7 @@ env:
     env:
       EMAIL: ${output.ownerEmail}
       PASSWORD: ${PASSWORD}
-- tapOn:
-    id: 'card-members'
-- extendedWaitUntil:
-    visible: 'People in this home.*'
-    timeout: 30000
+- runFlow: subflows/open-members.yaml
 # Your own row is marked You and Owner; the new person is a Member. Each name row is one
 # accessible element ("<name>, <role>[, you]"), so the badges are checked through its label.
 - assertVisible: 'E2E Owner, Owner, you'
@@ -37,8 +33,10 @@ env:
 - extendedWaitUntil:
     visible: '${output.m1Name}, Owner'
     timeout: 20000
-# The promoted person sees the Members card on their own phone.
+# The promoted person sees the Members row in Settings on their own phone.
 - pressKey: Back
+- tapOn:
+    id: 'tab-home'
 - extendedWaitUntil:
     visible: 'Good (morning|afternoon|evening).*'
     timeout: 20000
@@ -48,7 +46,9 @@ env:
     env:
       EMAIL: ${output.m1Email}
       PASSWORD: ${PASSWORD}
+- tapOn:
+    id: 'tab-settings'
 - extendedWaitUntil:
     visible:
-      id: 'card-members'
+      id: 'settings-members'
     timeout: 20000

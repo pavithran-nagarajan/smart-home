@@ -24,8 +24,7 @@ env:
     env:
       EMAIL: ${output.ownerEmail}
       PASSWORD: ${PASSWORD}
-- tapOn:
-    id: 'card-account'
+- runFlow: subflows/open-account.yaml
 - tapOn:
     id: 'button-rename-home'
 - assertVisible: 'Rename your home'
@@ -43,6 +42,8 @@ env:
 - assertVisible: ${NEW_NAME}
 # The Home server card shows it too.
 - pressKey: Back
+- tapOn:
+    id: 'tab-home'
 - assertVisible:
     id: 'server-card'
 - assertVisible: ${NEW_NAME}
@@ -53,8 +54,7 @@ env:
     env:
       EMAIL: ${output.m1Email}
       PASSWORD: ${PASSWORD}
-- tapOn:
-    id: 'card-account'
+- runFlow: subflows/open-account.yaml
 - assertVisible: ${NEW_NAME}
 - assertNotVisible:
     id: 'button-rename-home'

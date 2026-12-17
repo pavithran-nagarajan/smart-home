@@ -1,4 +1,4 @@
-# User management: a member has no Members card, and the server refuses owner actions from them.
+# User management: a member has no Members row in Settings, and the server refuses owner actions from them.
 # Needs the members test API on port 8003. Never clears app data.
 appId: com.smarthome.app
 env:
@@ -21,15 +21,16 @@ env:
     env:
       EMAIL: ${output.m1Email}
       PASSWORD: ${PASSWORD}
-# Wait for /me (the cards appear once it has loaded), then check there is no Members card.
+# Open Settings: Account is always there; Members is not shown to a member (it follows /me).
+- tapOn:
+    id: 'tab-settings'
 - extendedWaitUntil:
     visible:
-      id: 'card-account'
+      id: 'settings-account'
     timeout: 30000
 - assertNotVisible:
-    id: 'card-members'
-- tapOn:
-    id: 'card-account'
+    id: 'settings-members'
+- runFlow: subflows/open-account.yaml
 - extendedWaitUntil:
     visible: 'Member'
     timeout: 20000

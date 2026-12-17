@@ -70,7 +70,7 @@ describe('never send a token to a different server at the same address', () => {
       {
         access_token: 'tok-A',
         token_type: 'bearer',
-        expires_at: 'x',
+        expires_at: null,
         user: { id: 'u', name: 'N', email: 'n@x.test', phone: null, created_at: 'x' },
         home: { server_id: A, name: 'H', role: 'owner' },
       },

@@ -1,7 +1,7 @@
 // expo-file-system is native; this in-memory fake is used by every Jest test.
 // Tests can seed or break it through the __ helpers below.
 const files = new Map();
-const failures = { read: false, write: false };
+const failures = { read: false, write: false, move: false };
 
 class Directory {
   constructor(uri) {
@@ -34,6 +34,19 @@ class File {
     if (!files.has(this.uri)) throw new Error('file does not exist');
     files.set(this.uri, content);
   }
+
+  async move(destination, options = {}) {
+    if (failures.move) throw new Error('move failed');
+    if (!files.has(this.uri)) throw new Error('file does not exist');
+    if (files.has(destination.uri) && !options.overwrite) throw new Error('destination exists');
+    files.set(destination.uri, files.get(this.uri));
+    files.delete(this.uri);
+    this.uri = destination.uri;
+  }
+
+  delete() {
+    files.delete(this.uri);
+  }
 }
 
 module.exports = {
@@ -46,5 +59,6 @@ module.exports = {
     files.clear();
     failures.read = false;
     failures.write = false;
+    failures.move = false;
   },
 };

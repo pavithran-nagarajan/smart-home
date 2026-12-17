@@ -7,6 +7,7 @@ import { ScrollView, View } from 'react-native';
 
 import { register } from '../api/auth';
 import { ApiError } from '../api/errors';
+import { requestOfferAfterSignIn } from '../applock/useAppLockOffer';
 import { commonErrorMessage, GENERIC_MESSAGE } from '../api/errorMessages';
 import { useRegistrationStatus } from '../api/registration';
 import { DEFAULT_PHONE_COUNTRY, getPhoneCountry } from '../auth/phoneCountries';
@@ -138,7 +139,10 @@ function RegisterForm({
       const auth = await register(toRegisterRequest(values));
       return { auth, serverId };
     },
-    onSuccess: ({ auth, serverId }) => signIn(auth, serverId),
+    onSuccess: async ({ auth, serverId }) => {
+      await signIn(auth, serverId);
+      requestOfferAfterSignIn();
+    },
     onError: (error) => {
       if (error instanceof ApiError && error.status === 409 && error.code === 'email_taken') {
         setError('email', { message: EMAIL_TAKEN_MESSAGE });

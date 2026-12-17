@@ -64,3 +64,4 @@ env:
 - extendedWaitUntil:
     visible: 'Good (morning|afternoon|evening), E2E'
     timeout: 20000
+- runFlow: subflows/dismiss-app-lock-offer.yaml

@@ -4,7 +4,8 @@ import { request } from '../../src/api/client';
 import { ME_QUERY_KEY } from '../../src/api/me';
 import { queryClient } from '../../src/api/queryClient';
 import type { AuthOut } from '../../src/api/types';
-import { getToken, setToken } from '../../src/auth/tokenStorage';
+import { clearToken, getToken, setToken } from '../../src/auth/tokenStorage';
+import { useAppLockStore } from '../../src/applock/appLockStore';
 import { ServerLimitError, ServerStorageError } from '../../src/server/serverStorage';
 import { useAuthStore } from '../../src/store/authStore';
 import { useServerStore } from '../../src/store/serverStore';
@@ -16,7 +17,7 @@ const OTHER_ID = '7d1f2a3b-1111-4222-8333-444455556666';
 const AUTH: AuthOut = {
   access_token: 'tok-1',
   token_type: 'bearer',
-  expires_at: '2027-01-01T00:00:00Z',
+  expires_at: null,
   user: {
     id: 'u1',
     name: 'Asha Rao',
@@ -322,6 +323,15 @@ describe('authStore.openServer', () => {
     expect(queryClient.getQueryData(ME_QUERY_KEY)).toEqual(ME_B);
   });
 
+  it('opening a saved server is not a login: it requests no fingerprint offer', async () => {
+    await setToken(NEW_ID, 'tok-B');
+    installFetch(() => ok(ME_B));
+    useAppLockStore.setState({ pendingOffer: false });
+    await useAuthStore.getState().openServer({ serverId: NEW_ID, baseUrl: NEW_URL });
+    expect(useAuthStore.getState().status).toBe('signedIn');
+    expect(useAppLockStore.getState().pendingOffer).toBe(false);
+  });
+
   it('does not revoke the old server session and keeps its token', async () => {
     await setToken(NEW_ID, 'tok-B');
     const calls = installFetch(() => ok(ME_B));
@@ -343,7 +353,7 @@ describe('authStore.openServer', () => {
       notice: {
         tone: 'info',
         message:
-          'Your sign-in to Second Home has ended. It may have expired, or your account may have been removed. Please sign in again.',
+          'Your sign-in to Second Home has ended. Your account may have been removed. Please sign in again.',
       },
     });
     await expect(getToken(NEW_ID)).resolves.toBeNull();
@@ -619,5 +629,81 @@ describe('authStore.removeServer', () => {
     await useAuthStore.getState().removeServer(THIRD_ID);
     expect(calls).toEqual([]);
     expect(useServerStore.getState().servers).toHaveLength(2);
+  });
+});
+
+describe('authStore.signOutEverywhere', () => {
+  const NOTICE = { message: 'Fingerprint unlock was turned off.', tone: 'info' as const };
+  const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  beforeEach(async () => {
+    seedTwoServers();
+    await useAuthStore.getState().signIn(AUTH, TEST_SERVER_ID);
+    await setToken(NEW_ID, 'tok-B');
+    queryClient.setQueryData(ME_QUERY_KEY, { cached: true });
+    jest.clearAllMocks();
+  });
+
+  it('deletes every saved server token before it resolves and signs out with the notice', async () => {
+    installFetch(() => new TypeError('Network request failed'));
+    await useAuthStore.getState().signOutEverywhere(NOTICE);
+    await expect(getToken(TEST_SERVER_ID)).resolves.toBeNull();
+    await expect(getToken(NEW_ID)).resolves.toBeNull();
+    expect(useAuthStore.getState()).toMatchObject({
+      status: 'signedOut',
+      token: null,
+      tokenServerId: null,
+      notice: NOTICE,
+    });
+    expect(queryClient.getQueryData(ME_QUERY_KEY)).toBeUndefined();
+  });
+
+  it('keeps the server list and the active server', async () => {
+    installFetch(() => new TypeError('Network request failed'));
+    await useAuthStore.getState().signOutEverywhere(NOTICE);
+    expect(useServerStore.getState().servers.map((s) => s.id)).toEqual([TEST_SERVER_ID, NEW_ID]);
+    expect(useServerStore.getState().activeServerId).toBe(TEST_SERVER_ID);
+  });
+
+  it('revokes each token only after server-info answers with the same server id', async () => {
+    const calls = installFetch((c) => {
+      if (c.url === `${OLD_URL}/api/v1/server-info`) return serverInfo(TEST_SERVER_ID);
+      if (c.url === `${NEW_URL}/api/v1/server-info`) return serverInfo(THIRD_ID); // another server now
+      return ok(undefined, 204);
+    });
+    await useAuthStore.getState().signOutEverywhere(NOTICE);
+    await flush();
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        { url: `${OLD_URL}/api/v1/server-info`, auth: undefined, method: 'GET' },
+        { url: `${OLD_URL}/api/v1/auth/logout`, auth: 'Bearer tok-1', method: 'POST' },
+        { url: `${NEW_URL}/api/v1/server-info`, auth: undefined, method: 'GET' },
+      ]),
+    );
+    expect(calls.filter((c) => c.url.endsWith('/auth/logout')).map((c) => c.url)).toEqual([
+      `${OLD_URL}/api/v1/auth/logout`,
+    ]);
+  });
+
+  it('sends no request for a server with no token', async () => {
+    await clearToken(NEW_ID);
+    const calls = installFetch(() => ok(undefined, 204));
+    await useAuthStore.getState().signOutEverywhere(NOTICE);
+    await flush();
+    expect(calls.map((c) => c.url).filter((u) => u.startsWith(NEW_URL))).toEqual([]);
+  });
+
+  it('never throws when every server is unreachable', async () => {
+    installFetch(() => new TypeError('Network request failed'));
+    await expect(useAuthStore.getState().signOutEverywhere(NOTICE)).resolves.toBeUndefined();
+    await flush();
+  });
+
+  it('works when the user is already signed out (tokens of other servers still go)', async () => {
+    useAuthStore.setState({ status: 'signedOut', token: null, tokenServerId: null });
+    installFetch(() => new TypeError('Network request failed'));
+    await useAuthStore.getState().signOutEverywhere(NOTICE);
+    await expect(getToken(NEW_ID)).resolves.toBeNull();
+    await expect(getToken(TEST_SERVER_ID)).resolves.toBeNull();
   });
 });

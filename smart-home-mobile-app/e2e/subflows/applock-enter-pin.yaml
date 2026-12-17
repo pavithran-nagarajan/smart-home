@@ -1,0 +1,10 @@
+# While Android's unlock prompt is showing on an emulator prepared with PIN 1111: choose the PIN
+# fallback and enter it. Used only by applock/app-lock.yaml.
+appId: com.smarthome.app
+---
+- extendedWaitUntil:
+    visible: '(?i)use pin'
+    timeout: 20000
+- tapOn: '(?i)use pin'
+- inputText: '1111'
+- pressKey: Enter

@@ -214,7 +214,7 @@ async def test_many_concurrent_registrations_invariants(
 async def test_concurrent_logins_and_me_calls_do_not_fail_with_locked_db(
     api: httpx.AsyncClient, app_settings: Settings
 ) -> None:
-    """Read-then-write transactions (login, sliding touch) racing on SQLite WAL."""
+    """Read-then-write transactions (login, the throttled touch) racing on SQLite WAL."""
     app_settings.auth_rate_limit_per_minute = 1000
     app_settings.session_touch_interval_minutes = 0  # every authenticated call writes
     await register_user(api)
